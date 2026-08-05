@@ -15,13 +15,17 @@ const FALLBACK_BG = '#20293a'
 const MASK_BLUR_PX = 1.5
 
 /**
- * Paints the current camera frame through the effect pipeline:
- *   person cutout (via soft segmentation mask) composited over a
- *   background layer. Everything stays on canvases so it can be
- *   captured by OBS (window capture).
+ * Paints the current camera frame through the effect pipeline as two
+ * separate layers:
+ *   - background layer (`bgLayer`): full-stage, fixed, never moves. Holds
+ *     the scene image (replace) or the blurred camera (blur).
+ *   - person layer (`output`): the camera cutout over transparency, lives
+ *     inside the draggable preview so only the person moves/resizes.
+ * Everything stays on canvases so OBS window capture grabs it as-is.
  */
 export class Compositor {
   private outCtx: CanvasRenderingContext2D
+  private bgCtx: CanvasRenderingContext2D
   private person: HTMLCanvasElement
   private personCtx: CanvasRenderingContext2D
   private maskCanvas: HTMLCanvasElement
@@ -29,14 +33,20 @@ export class Compositor {
   private blur: HTMLCanvasElement
   private blurCtx: CanvasRenderingContext2D
   private maskImage: ImageData | null = null
+  private bgObserver: ResizeObserver
 
   constructor(
     private output: HTMLCanvasElement,
+    bgLayer: HTMLCanvasElement,
+    stage: HTMLElement,
     private state: CompositeState
   ) {
     const ctx = output.getContext('2d', { willReadFrequently: false })
     if (!ctx) throw new Error('2d context unavailable')
     this.outCtx = ctx
+    const bctx = bgLayer.getContext('2d')
+    if (!bctx) throw new Error('2d context unavailable')
+    this.bgCtx = bctx
 
     this.person = document.createElement('canvas')
     this.personCtx = must2d(this.person)
@@ -44,6 +54,18 @@ export class Compositor {
     this.maskCtx = must2d(this.maskCanvas)
     this.blur = document.createElement('canvas')
     this.blurCtx = must2d(this.blur)
+
+    const fitBg = () => {
+      const sw = stage.clientWidth
+      const sh = stage.clientHeight
+      if (bgLayer.width !== sw || bgLayer.height !== sh) {
+        bgLayer.width = sw
+        bgLayer.height = sh
+      }
+    }
+    fitBg()
+    this.bgObserver = new ResizeObserver(fitBg)
+    this.bgObserver.observe(stage)
   }
 
   setState(patch: Partial<CompositeState>): void {
@@ -61,22 +83,42 @@ export class Compositor {
     if (W === 0 || H === 0) return
     this.resize(W, H)
 
-    this.outCtx.clearRect(0, 0, W, H)
+    this.renderBackground(video, W, H)
 
+    this.outCtx.clearRect(0, 0, W, H)
     if (this.state.effect === 'none') {
       this.drawVideoMirrored(this.outCtx, video, W, H)
       return
     }
-
     this.buildPersonLayer(video, W, H, mask)
+    this.outCtx.drawImage(this.person, 0, 0)
+  }
+
+  /** Paints the fixed, full-stage scene behind the draggable preview. */
+  private renderBackground(video: HTMLVideoElement, W: number, H: number): void {
+    const bw = this.bgCtx.canvas.width
+    const bh = this.bgCtx.canvas.height
+    if (bw === 0 || bh === 0) return
+    this.bgCtx.clearRect(0, 0, bw, bh)
 
     if (this.state.effect === 'replace') {
-      this.drawBackground(this.outCtx, W, H)
+      const img = this.state.background
+      if (!img || img.naturalWidth === 0) {
+        this.bgCtx.fillStyle = FALLBACK_BG
+        this.bgCtx.fillRect(0, 0, bw, bh)
+      } else {
+        drawCover(this.bgCtx, img, bw, bh)
+      }
     } else if (this.state.effect === 'blur') {
-      this.drawBlurredBackground(this.outCtx, video, W, H)
+      this.blur.width = Math.max(1, W / 4)
+      this.blur.height = Math.max(1, H / 4)
+      this.blurCtx.clearRect(0, 0, this.blur.width, this.blur.height)
+      this.drawVideoMirrored(this.blurCtx, video, this.blur.width, this.blur.height)
+      this.bgCtx.drawImage(this.blur, 0, 0, bw, bh)
+    } else {
+      this.bgCtx.fillStyle = '#000'
+      this.bgCtx.fillRect(0, 0, bw, bh)
     }
-
-    this.outCtx.drawImage(this.person, 0, 0)
   }
 
   private buildPersonLayer(
@@ -152,29 +194,6 @@ export class Compositor {
     } else {
       ctx.drawImage(video, 0, 0, W, H)
     }
-  }
-
-  private drawBackground(ctx: CanvasRenderingContext2D, W: number, H: number): void {
-    const img = this.state.background
-    if (!img || img.naturalWidth === 0) {
-      ctx.fillStyle = FALLBACK_BG
-      ctx.fillRect(0, 0, W, H)
-      return
-    }
-    drawCover(ctx, img, W, H)
-  }
-
-  private drawBlurredBackground(
-    ctx: CanvasRenderingContext2D,
-    video: HTMLVideoElement,
-    W: number,
-    H: number
-  ): void {
-    this.blur.width = Math.max(1, W / 4)
-    this.blur.height = Math.max(1, H / 4)
-    this.blurCtx.clearRect(0, 0, this.blur.width, this.blur.height)
-    this.drawVideoMirrored(this.blurCtx, video, this.blur.width, this.blur.height)
-    ctx.drawImage(this.blur, 0, 0, W, H)
   }
 
   private resize(W: number, H: number): void {

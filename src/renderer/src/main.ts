@@ -11,6 +11,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 }
 
 const output = $<HTMLCanvasElement>('output')
+const bgLayer = $<HTMLCanvasElement>('bg-layer')
 const placeholder = $('placeholder')
 const stage = $<HTMLElement>('stage')
 const view = $<HTMLElement>('view')
@@ -53,7 +54,7 @@ const state: {
   background: null
 }
 
-const compositor = new Compositor(output, {
+const compositor = new Compositor(output, bgLayer, stage, {
   effect: 'replace',
   background: null,
   mirror: true,
