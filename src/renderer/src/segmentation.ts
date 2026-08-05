@@ -14,7 +14,7 @@ export interface SegmenterHandle {
 }
 
 const WASM_PATH = 'app://resources/wasm'
-const MODEL_PATH = 'app://resources/models/selfie_segmenter.tflite'
+const MODEL_PATH = 'app://resources/models/selfie_segmenter_landscape.tflite'
 
 export async function createSegmenter(): Promise<SegmenterHandle> {
   const vision = await FilesetResolver.forVisionTasks(WASM_PATH)

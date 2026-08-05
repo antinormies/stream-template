@@ -19,6 +19,7 @@ const selEffect = $<HTMLSelectElement>('sel-effect')
 const bgPreview = $('bg-preview')
 const chkMirror = $<HTMLInputElement>('chk-mirror')
 const rngSoftness = $<HTMLInputElement>('rng-softness')
+const rngThreshold = $<HTMLInputElement>('rng-threshold')
 
 const statModel = $('stat-model')
 const statFps = $('stat-fps')
@@ -52,7 +53,8 @@ const compositor = new Compositor(output, {
   effect: 'replace',
   background: null,
   mirror: true,
-  softness: 0.35
+  softness: 0.35,
+  threshold: 0.4
 })
 
 // ---------- stats ----------
@@ -137,6 +139,9 @@ const compositorState = {
   },
   get softness(): number {
     return Number(rngSoftness.value) / 100
+  },
+  get threshold(): number {
+    return Number(rngThreshold.value) / 100
   }
 }
 
@@ -267,6 +272,9 @@ chkMirror.addEventListener('change', () => {
 })
 rngSoftness.addEventListener('input', () => {
   compositor.setState({ softness: compositorState.softness })
+})
+rngThreshold.addEventListener('input', () => {
+  compositor.setState({ threshold: compositorState.threshold })
 })
 selResolution.addEventListener('change', () => {
   if (state.running) void startStream()

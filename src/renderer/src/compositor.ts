@@ -7,9 +7,12 @@ export interface CompositeState {
   background: HTMLImageElement | null
   mirror: boolean
   softness: number
+  /** Mask confidence cutoff. Lower keeps more of the body (0.2-0.6). */
+  threshold: number
 }
 
 const FALLBACK_BG = '#20293a'
+const MASK_BLUR_PX = 1.5
 
 /**
  * Paints the current camera frame through the effect pipeline:
@@ -93,7 +96,9 @@ export class Compositor {
         this.personCtx.scale(-1, 1)
       }
       this.personCtx.globalCompositeOperation = 'destination-in'
+      this.personCtx.filter = `blur(${MASK_BLUR_PX}px)`
       this.personCtx.drawImage(this.maskCanvas, 0, 0, W, H)
+      this.personCtx.filter = 'none'
       this.personCtx.globalCompositeOperation = 'source-over'
       this.personCtx.restore()
     }
@@ -108,7 +113,7 @@ export class Compositor {
 
     const px = this.maskImage.data
     const soft = clamp01(this.state.softness)
-    const threshold = 0.5
+    const threshold = clamp01(this.state.threshold)
     const half = soft / 2
     const lo = threshold - half
     const hi = threshold + half
