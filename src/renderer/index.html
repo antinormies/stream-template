@@ -21,7 +21,10 @@
       </header>
 
       <main id="stage">
-        <canvas id="output"></canvas>
+        <div id="view">
+          <canvas id="output"></canvas>
+          <div id="view-handle" title="Resize"></div>
+        </div>
         <div id="placeholder" class="placeholder">
           <p>Camera off</p>
           <button id="btn-start" class="primary">Start camera</button>
@@ -74,6 +77,9 @@
           <label for="rng-threshold">Cutoff (keep more of body)</label>
           <input type="range" id="rng-threshold" min="20" max="60" value="40" />
         </div>
+
+        <h2>Preview</h2>
+        <p id="hint" class="hint">Drag to move &#183; corner handle to scale &#183; double-click to fit</p>
 
         <h2>Stats</h2>
         <div id="stats" class="stats">

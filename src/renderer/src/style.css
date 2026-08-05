@@ -91,17 +91,57 @@ body {
 #stage {
   grid-area: stage;
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   background: #000;
   overflow: hidden;
+  touch-action: none;
+}
+
+#view {
+  position: absolute;
+  left: 0;
+  top: 0;
+  cursor: grab;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0);
+  will-change: left, top, width, height;
+}
+
+#view.dragging {
+  cursor: grabbing;
+  box-shadow: 0 0 0 1px rgba(79, 140, 255, 0.7);
+}
+
+#view.resizing {
+  box-shadow: 0 0 0 1px rgba(79, 140, 255, 0.7);
+}
+
+#view:hover {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 
 #output {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
+  display: block;
+}
+
+#view-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  opacity: 0;
+  background:
+    linear-gradient(135deg, transparent 50%, #4f8cff 50%) 100% 100% / 12px
+      12px no-repeat;
+}
+
+#view:hover #view-handle,
+#view.resizing #view-handle {
+  opacity: 1;
 }
 
 .placeholder {
@@ -238,6 +278,13 @@ button.primary:hover {
 .stats span {
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  margin-bottom: 4px;
 }
 
 .error {

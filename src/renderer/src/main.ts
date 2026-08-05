@@ -2,6 +2,7 @@ import './style.css'
 import { listCameras, startCamera } from './camera'
 import { createSegmenter, type SegmenterHandle, type SegmentMask } from './segmentation'
 import { Compositor, type EffectKind } from './compositor'
+import { PreviewTransform } from './view'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -11,6 +12,9 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const output = $<HTMLCanvasElement>('output')
 const placeholder = $('placeholder')
+const stage = $<HTMLElement>('stage')
+const view = $<HTMLElement>('view')
+const viewHandle = $<HTMLElement>('view-handle')
 const btnStart = $<HTMLButtonElement>('btn-start')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
 const selCamera = $<HTMLSelectElement>('sel-camera')
@@ -56,6 +60,8 @@ const compositor = new Compositor(output, {
   softness: 0.35,
   threshold: 0.4
 })
+
+const preview = new PreviewTransform(stage, view, viewHandle)
 
 // ---------- stats ----------
 let frames = 0
@@ -112,6 +118,7 @@ async function startStream(): Promise<void> {
     await video.play()
     state.running = true
     placeholder.classList.add('hidden')
+    preview.setAspect(video.videoWidth / video.videoHeight)
     statRes.textContent = `${selCamera.selectedOptions[0]?.textContent ?? 'camera'} \u00b7 ${w}\u00d7${h}`
     btnStart.textContent = 'Stop camera'
   } catch (err) {
