@@ -194,7 +194,10 @@ async function frameLoop(): Promise<void> {
       const t0 = performance.now()
       try {
         const timedOut = await Promise.race([
-          state.segmenter!.segment(video, t0).then((m) => ({ m })),
+          state.segmenter!.segment(video, t0).then(
+            (m) => ({ m }),
+            () => ({ m: null })
+          ),
           new Promise<{ m: null }>((r) =>
             setTimeout(() => r({ m: null }), INFER_TIMEOUT_MS)
           )

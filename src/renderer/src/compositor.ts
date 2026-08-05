@@ -101,14 +101,19 @@ export class Compositor {
 
     const data = this.maskImage.data
     const soft = clamp01(this.state.softness)
-    const lo = 1 - soft
+    const threshold = 0.5
+    const half = soft / 2
+    const lo = threshold - half
+    const hi = threshold + half
     for (let i = 0; i < mask.length; i++) {
       const v = clamp01(mask[i])
       let alpha = 0
-      if (soft === 0) {
-        alpha = v >= 0.5 ? 1 : 0
-      } else if (v > lo) {
-        alpha = Math.min(1, (v - lo) / soft)
+      if (v > lo) {
+        if (v >= hi || soft === 0) {
+          alpha = 1
+        } else {
+          alpha = (v - lo) / (soft || 1)
+        }
       }
       const j = i * 4
       data[j] = 255

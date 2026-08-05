@@ -13,18 +13,23 @@ export async function createSegmenter(): Promise<SegmenterHandle> {
   const vision = await FilesetResolver.forVisionTasks(WASM_PATH)
 
   let lastError: unknown
-  for (const delegate of ['GPU', 'CPU'] as const) {
+  for (const delegate of ['CPU', 'GPU'] as const) {
     try {
-      const gpuCanvas = document.createElement('canvas')
-      gpuCanvas.width = 1
-      gpuCanvas.height = 1
-      const segmenter = await ImageSegmenter.createFromOptions(vision, {
+      const options: Parameters<typeof ImageSegmenter.createFromOptions>[1] = {
         baseOptions: { modelAssetPath: MODEL_PATH, delegate },
         runningMode: 'VIDEO',
         outputCategoryMask: false,
-        outputConfidenceMasks: true,
-        canvas: gpuCanvas
-      })
+        outputConfidenceMasks: true
+      }
+      if (delegate === 'GPU') {
+        // GPU-backed masks read back as zeros via getAsFloat32Array() in
+        // several Electron/WebGL environments, so GPU is a last resort only.
+        const gpuCanvas = document.createElement('canvas')
+        gpuCanvas.width = 1
+        gpuCanvas.height = 1
+        options.canvas = gpuCanvas
+      }
+      const segmenter = await ImageSegmenter.createFromOptions(vision, options)
 
       return {
         delegate,

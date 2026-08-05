@@ -36,14 +36,29 @@ async function serveFile(request: Request, root: string): Promise<Response> {
     return new Response('not found', { status: 404 })
   }
   const resp = await net.fetch(pathToFileURL(target).toString())
+  const mime = MIME_BY_EXT[extOf(target)] ?? resp.headers.get('content-type') ?? 'application/octet-stream'
   return new Response(resp.body, {
     status: resp.status,
     statusText: resp.statusText,
     headers: {
       'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-cache'
+      'Cache-Control': 'no-cache',
+      'Content-Type': mime
     }
   })
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  wasm: 'application/wasm',
+  tflite: 'application/octet-stream',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  json: 'application/json'
 }
 
 function installProtocolHandlers(): void {
