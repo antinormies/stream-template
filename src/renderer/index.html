@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: blob:; connect-src 'self' app: http://localhost:* ws://localhost:*; worker-src 'self' blob:; font-src 'self' data:"
+    />
+    <title>Stream Template</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="titlebar">
+        <div class="titlebar-title">Stream Template</div>
+        <div class="titlebar-controls">
+          <button id="btn-min" class="titlebar-btn" title="Minimize">&#x2013;</button>
+          <button id="btn-max" class="titlebar-btn" title="Maximize">&#x25A1;</button>
+          <button id="btn-close" class="titlebar-btn titlebar-btn-close" title="Close">&#x2715;</button>
+        </div>
+      </header>
+
+      <main id="stage">
+        <canvas id="output"></canvas>
+        <div id="placeholder" class="placeholder">
+          <p>Camera off</p>
+          <button id="btn-start" class="primary">Start camera</button>
+        </div>
+      </main>
+
+      <aside id="controls">
+        <h2>Camera</h2>
+        <div class="control">
+          <label for="sel-resolution">Resolution</label>
+          <select id="sel-resolution">
+            <option value="640x360">640 x 360</option>
+            <option value="1280x720" selected>1280 x 720</option>
+            <option value="1920x1080">1920 x 1080</option>
+          </select>
+        </div>
+
+        <div class="control">
+          <label for="sel-camera">Camera</label>
+          <select id="sel-camera"></select>
+        </div>
+
+        <h2>Effect</h2>
+        <div class="control">
+          <label for="sel-effect">Effect</label>
+          <select id="sel-effect">
+            <option value="replace" selected>Background replace</option>
+            <option value="blur">Background blur</option>
+            <option value="none">No effect</option>
+          </select>
+        </div>
+
+        <div class="control" id="bg-pick-control">
+          <label>Background image</label>
+          <button id="btn-pick-bg" class="secondary">Choose image&#8230;</button>
+          <div id="bg-preview" class="bg-preview" title="Background preview"></div>
+        </div>
+
+        <div class="control">
+          <label for="chk-mirror">Mirror preview</label>
+          <input type="checkbox" id="chk-mirror" checked />
+        </div>
+
+        <div class="control">
+          <label>Foreground softness</label>
+          <input type="range" id="rng-softness" min="0" max="100" value="35" />
+        </div>
+
+        <h2>Stats</h2>
+        <div id="stats" class="stats">
+          <div>Model: <span id="stat-model">&#8212;</span></div>
+          <div>FPS: <span id="stat-fps">&#8212;</span></div>
+          <div>Inference: <span id="stat-infer">&#8212;</span></div>
+          <div>Composite: <span id="stat-comp">&#8212;</span></div>
+          <div>Resolution: <span id="stat-res">&#8212;</span></div>
+        </div>
+
+        <div id="error" class="error hidden"></div>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

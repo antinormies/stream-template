@@ -1,0 +1,33 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+export interface StreamTemplateApi {
+  platform: string
+  versions: { electron: string; chrome: string; node: string }
+  minimizeWindow: () => Promise<void>
+  closeWindow: () => Promise<void>
+  toggleMaximize: () => Promise<boolean>
+  pickBackground: () => Promise<string | null>
+  isMaximized: () => Promise<boolean>
+  onMaximizedChange: (cb: (maximized: boolean) => void) => () => void
+}
+
+const api: StreamTemplateApi = {
+  platform: process.platform,
+  versions: {
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node
+  },
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
+  toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+  pickBackground: () => ipcRenderer.invoke('background:pick'),
+  isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+  onMaximizedChange: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized)
+    ipcRenderer.on('window:maximized-change', listener)
+    return () => ipcRenderer.removeListener('window:maximized-change', listener)
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)

@@ -1,0 +1,155 @@
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
+import { join, resolve, sep } from 'node:path'
+import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+
+let mainWindow: BrowserWindow | null = null
+
+function resourceRoot(): string {
+  if (app.isPackaged) {
+    return join(process.resourcesPath, 'resources')
+  }
+  return join(__dirname, '../../resources')
+}
+
+function backgroundsRoot(): string {
+  return join(app.getPath('userData'), 'backgrounds')
+}
+
+function registerAppProtocol(): void {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: 'app',
+      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+    }
+  ])
+}
+
+async function serveFile(request: Request, root: string): Promise<Response> {
+  const url = new URL(request.url)
+  const rel = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+  const target = resolve(root, rel)
+  if (target !== root && !target.startsWith(root + sep)) {
+    return new Response('forbidden', { status: 403 })
+  }
+  if (!existsSync(target)) {
+    return new Response('not found', { status: 404 })
+  }
+  const resp = await net.fetch(pathToFileURL(target).toString())
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache'
+    }
+  })
+}
+
+function installProtocolHandlers(): void {
+  const resources = resourceRoot()
+  const backgrounds = backgroundsRoot()
+  mkdirSync(backgrounds, { recursive: true })
+
+  protocol.handle('app', (request) => {
+    const url = new URL(request.url)
+    const host = url.host
+    if (host === 'resources') {
+      return serveFile(request, resources)
+    }
+    if (host === 'bg') {
+      return serveFile(request, backgrounds)
+    }
+    return new Response('unknown host', { status: 404 })
+  })
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
+    frame: false,
+    backgroundColor: '#0b0e14',
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.mjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  mainWindow.on('maximize', () => mainWindow?.webContents.send('window:maximized-change', true))
+  mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window:maximized-change', false))
+
+  mainWindow.webContents.setWindowOpenHandler((details) => {
+    void shell.openExternal(details.url)
+    return { action: 'deny' }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+}
+
+ipcMain.handle('window:minimize', () => mainWindow?.minimize())
+ipcMain.handle('window:close', () => mainWindow?.close())
+ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
+ipcMain.handle('window:toggle-maximize', () => {
+  if (!mainWindow) return false
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize()
+  } else {
+    mainWindow.maximize()
+  }
+  return mainWindow.isMaximized()
+})
+
+ipcMain.handle('background:pick', async (): Promise<string | null> => {
+  if (!mainWindow) return null
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose background image',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }]
+  })
+  if (result.canceled || result.filePaths.length === 0) return null
+  const src = result.filePaths[0]
+  const name = `bg-${Date.now()}${extOf(src)}`
+  const dest = join(backgroundsRoot(), name)
+  copyFileSync(src, dest)
+  return `app://bg/${name}`
+})
+
+ipcMain.handle('background:list', (): string[] => {
+  return []
+})
+
+function extOf(path: string): string {
+  const match = /(\.[a-z0-9]+)$/i.exec(path)
+  return match ? match[1] : '.img'
+}
+
+registerAppProtocol()
+
+app.whenReady().then(() => {
+  installProtocolHandlers()
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

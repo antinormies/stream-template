@@ -1,0 +1,244 @@
+import './style.css'
+import { listCameras, startCamera } from './camera'
+import { createSegmenter, type SegmenterHandle } from './segmentation'
+import { Compositor, type EffectKind } from './compositor'
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id)
+  if (!el) throw new Error(`missing element #${id}`)
+  return el as T
+}
+
+const output = $<HTMLCanvasElement>('output')
+const placeholder = $('placeholder')
+const btnStart = $<HTMLButtonElement>('btn-start')
+const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
+const selCamera = $<HTMLSelectElement>('sel-camera')
+const selResolution = $<HTMLSelectElement>('sel-resolution')
+const selEffect = $<HTMLSelectElement>('sel-effect')
+const bgPreview = $('bg-preview')
+const chkMirror = $<HTMLInputElement>('chk-mirror')
+const rngSoftness = $<HTMLInputElement>('rng-softness')
+
+const statModel = $('stat-model')
+const statFps = $('stat-fps')
+const statInfer = $('stat-infer')
+const statComp = $('stat-comp')
+const statRes = $('stat-res')
+const errorBox = $('error')
+
+const video = document.createElement('video')
+video.autoplay = true
+video.muted = true
+video.playsInline = true
+video.style.display = 'none'
+document.body.appendChild(video)
+
+const state: {
+  segmenter: SegmenterHandle | null
+  stream: MediaStream | null
+  running: boolean
+  busy: boolean
+  background: HTMLImageElement | null
+} = {
+  segmenter: null,
+  stream: null,
+  running: false,
+  busy: false,
+  background: null
+}
+
+const compositor = new Compositor(output, {
+  effect: 'replace',
+  background: null,
+  mirror: true,
+  softness: 0.35
+})
+
+// ---------- stats ----------
+let frames = 0
+let fpsAccum = 0
+let lastFpsSample = performance.now()
+
+// ---------- segmenter ----------
+async function initSegmenter(): Promise<void> {
+  statModel.textContent = 'loading\u2026'
+  try {
+    const seg = await createSegmenter()
+    state.segmenter = seg
+    statModel.textContent = `ready (${seg.delegate})`
+    console.info(`[stream] segmenter ready, delegate=${seg.delegate}`)
+  } catch (err) {
+    statModel.textContent = 'unavailable'
+    setError(`Failed to load segmentation model:\n${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+// ---------- cameras ----------
+async function populateCameras(): Promise<void> {
+  selCamera.innerHTML = ''
+  try {
+    const cams = await listCameras()
+    if (cams.length === 0) {
+      selCamera.innerHTML = '<option value="">No camera found</option>'
+      return
+    }
+    for (const cam of cams) {
+      const opt = document.createElement('option')
+      opt.value = cam.deviceId
+      opt.textContent = cam.label || `Camera ${selCamera.options.length + 1}`
+      selCamera.appendChild(opt)
+    }
+  } catch (err) {
+    setError(`Camera enumeration failed:\n${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+// ---------- camera lifecycle ----------
+async function startStream(): Promise<void> {
+  stopStream()
+  setError(null)
+  const [w, h] = selResolution.value.split('x').map(Number)
+  try {
+    const stream = await startCamera({
+      deviceId: selCamera.value || undefined,
+      width: w,
+      height: h
+    })
+    state.stream = stream
+    video.srcObject = stream
+    await video.play()
+    state.running = true
+    placeholder.classList.add('hidden')
+    statRes.textContent = `${selCamera.selectedOptions[0]?.textContent ?? 'camera'} \u00b7 ${w}\u00d7${h}`
+    btnStart.textContent = 'Stop camera'
+  } catch (err) {
+    state.running = false
+    setError(`Could not start camera:\n${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+function stopStream(): void {
+  state.running = false
+  state.stream?.getTracks().forEach((t) => t.stop())
+  state.stream = null
+  video.srcObject = null
+  placeholder.classList.remove('hidden')
+  btnStart.textContent = 'Start camera'
+  statRes.textContent = '\u2014'
+}
+
+const compositorState = {
+  get effect(): EffectKind {
+    return selEffect.value as EffectKind
+  },
+  get mirror(): boolean {
+    return chkMirror.checked
+  },
+  get softness(): number {
+    return Number(rngSoftness.value) / 100
+  }
+}
+
+// ---------- render loop ----------
+async function frameLoop(): Promise<void> {
+  while (true) {
+    if (!state.running) {
+      await new Promise((r) => setTimeout(r, 120))
+      continue
+    }
+    if (state.busy || video.readyState < 2) {
+      await new Promise((r) => requestAnimationFrame(r))
+      continue
+    }
+    state.busy = true
+
+    const needsMask = compositorState.effect !== 'none' && state.segmenter !== null
+    let mask: Float32Array | null = null
+    let inferMs = 0
+
+    if (needsMask) {
+      const t0 = performance.now()
+      try {
+        mask = await state.segmenter!.segment(video, t0)
+      } catch (err) {
+        console.error('[stream] inference failed', err)
+      }
+      inferMs = performance.now() - t0
+    }
+
+    const t1 = performance.now()
+    compositor.render(video, mask)
+    const compMs = performance.now() - t1
+
+    statInfer.textContent = needsMask ? `${inferMs.toFixed(1)} ms` : '\u2014'
+    statComp.textContent = `${compMs.toFixed(1)} ms`
+    frames++
+    fpsAccum += compMs + inferMs
+    state.busy = false
+
+    const now = performance.now()
+    if (now - lastFpsSample >= 500) {
+      statFps.textContent = frames.toFixed(0)
+      frames = 0
+      lastFpsSample = now
+    }
+  }
+}
+
+// ---------- background ----------
+async function pickBackground(): Promise<void> {
+  setError(null)
+  try {
+    const url = await window.api.pickBackground()
+    if (!url) return
+    const img = new Image()
+    img.onload = () => {
+      compositor.setState({ background: img })
+      bgPreview.innerHTML = ''
+      bgPreview.appendChild(img)
+    }
+    img.onerror = () => setError('Could not load chosen background image.')
+    img.src = url
+  } catch (err) {
+    setError(`Background pick failed:\n${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+// ---------- error ----------
+function setError(msg: string | null): void {
+  errorBox.textContent = msg ?? ''
+  errorBox.classList.toggle('hidden', !msg)
+}
+
+// ---------- wiring ----------
+btnStart.addEventListener('click', () => {
+  if (state.running) stopStream()
+  else void startStream()
+})
+
+btnPickBg.addEventListener('click', () => void pickBackground())
+selEffect.addEventListener('change', () => {
+  compositor.setState({ effect: compositorState.effect })
+})
+chkMirror.addEventListener('change', () => {
+  compositor.setState({ mirror: compositorState.mirror })
+})
+rngSoftness.addEventListener('input', () => {
+  compositor.setState({ softness: compositorState.softness })
+})
+selResolution.addEventListener('change', () => {
+  if (state.running) void startStream()
+})
+selCamera.addEventListener('change', () => {
+  if (state.running) void startStream()
+})
+
+$('btn-min').addEventListener('click', () => void window.api.minimizeWindow())
+$('btn-max').addEventListener('click', () => void window.api.toggleMaximize())
+$('btn-close').addEventListener('click', () => void window.api.closeWindow())
+
+// ---------- boot ----------
+void initSegmenter()
+void populateCameras()
+void frameLoop()

@@ -1,0 +1,197 @@
+export type EffectKind = 'replace' | 'blur' | 'none'
+
+export interface CompositeState {
+  effect: EffectKind
+  background: HTMLImageElement | null
+  mirror: boolean
+  softness: number
+}
+
+const FALLBACK_BG = '#20293a'
+
+/**
+ * Paints the current camera frame through the effect pipeline:
+ *   person cutout (via soft segmentation mask) composited over a
+ *   background layer. Everything stays on canvases so it can be
+ *   captured by OBS (window capture).
+ */
+export class Compositor {
+  private outCtx: CanvasRenderingContext2D
+  private person: HTMLCanvasElement
+  private personCtx: CanvasRenderingContext2D
+  private maskCanvas: HTMLCanvasElement
+  private maskCtx: CanvasRenderingContext2D
+  private blur: HTMLCanvasElement
+  private blurCtx: CanvasRenderingContext2D
+  private maskImage: ImageData | null = null
+
+  constructor(
+    private output: HTMLCanvasElement,
+    private state: CompositeState
+  ) {
+    const ctx = output.getContext('2d', { willReadFrequently: false })
+    if (!ctx) throw new Error('2d context unavailable')
+    this.outCtx = ctx
+
+    this.person = document.createElement('canvas')
+    this.personCtx = must2d(this.person)
+    this.maskCanvas = document.createElement('canvas')
+    this.maskCtx = must2d(this.maskCanvas)
+    this.blur = document.createElement('canvas')
+    this.blurCtx = must2d(this.blur)
+  }
+
+  setState(patch: Partial<CompositeState>): void {
+    Object.assign(this.state, patch)
+  }
+
+  /**
+   * @param video ready-to-draw video frame
+   * @param mask soft mask as Float32Array (model resolution), or null when
+   *             the effect does not need one / no subject detected
+   */
+  render(video: HTMLVideoElement, mask: Float32Array | null): void {
+    const W = video.videoWidth
+    const H = video.videoHeight
+    if (W === 0 || H === 0) return
+    this.resize(W, H)
+
+    this.outCtx.clearRect(0, 0, W, H)
+
+    if (this.state.effect === 'none') {
+      this.drawVideoMirrored(this.outCtx, video, W, H)
+      return
+    }
+
+    this.buildPersonLayer(video, W, H, mask)
+
+    if (this.state.effect === 'replace') {
+      this.drawBackground(this.outCtx, W, H)
+    } else if (this.state.effect === 'blur') {
+      this.drawBlurredBackground(this.outCtx, video, W, H)
+    }
+
+    this.outCtx.drawImage(this.person, 0, 0)
+  }
+
+  private buildPersonLayer(
+    video: HTMLVideoElement,
+    W: number,
+    H: number,
+    mask: Float32Array | null
+  ): void {
+    this.personCtx.clearRect(0, 0, W, H)
+    this.drawVideoMirrored(this.personCtx, video, W, H)
+
+    if (mask) {
+      this.paintMask(mask)
+      this.personCtx.globalCompositeOperation = 'destination-in'
+      this.personCtx.drawImage(this.maskCanvas, 0, 0, W, H)
+      this.personCtx.globalCompositeOperation = 'source-over'
+    }
+  }
+
+  private paintMask(mask: Float32Array): void {
+    const size = Math.round(Math.sqrt(mask.length))
+    if (!this.maskImage || this.maskImage.width !== size || this.maskImage.height !== size) {
+      this.maskCanvas.width = size
+      this.maskCanvas.height = size
+      this.maskImage = this.maskCtx.createImageData(size, size)
+    }
+
+    const data = this.maskImage.data
+    const soft = clamp01(this.state.softness)
+    const lo = 1 - soft
+    for (let i = 0; i < mask.length; i++) {
+      const v = clamp01(mask[i])
+      let alpha = 0
+      if (soft === 0) {
+        alpha = v >= 0.5 ? 1 : 0
+      } else if (v > lo) {
+        alpha = Math.min(1, (v - lo) / soft)
+      }
+      const j = i * 4
+      data[j] = 255
+      data[j + 1] = 255
+      data[j + 2] = 255
+      data[j + 3] = Math.round(alpha * 255)
+    }
+    this.maskCtx.putImageData(this.maskImage, 0, 0)
+  }
+
+  private drawVideoMirrored(
+    ctx: CanvasRenderingContext2D,
+    video: HTMLVideoElement,
+    W: number,
+    H: number
+  ): void {
+    if (this.state.mirror) {
+      ctx.save()
+      ctx.translate(W, 0)
+      ctx.scale(-1, 1)
+      ctx.drawImage(video, 0, 0, W, H)
+      ctx.restore()
+    } else {
+      ctx.drawImage(video, 0, 0, W, H)
+    }
+  }
+
+  private drawBackground(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    const img = this.state.background
+    if (!img || img.naturalWidth === 0) {
+      ctx.fillStyle = FALLBACK_BG
+      ctx.fillRect(0, 0, W, H)
+      return
+    }
+    drawCover(ctx, img, W, H)
+  }
+
+  private drawBlurredBackground(
+    ctx: CanvasRenderingContext2D,
+    video: HTMLVideoElement,
+    W: number,
+    H: number
+  ): void {
+    this.blur.width = Math.max(1, W / 4)
+    this.blur.height = Math.max(1, H / 4)
+    this.blurCtx.clearRect(0, 0, this.blur.width, this.blur.height)
+    this.drawVideoMirrored(this.blurCtx, video, this.blur.width, this.blur.height)
+    ctx.drawImage(this.blur, 0, 0, W, H)
+  }
+
+  private resize(W: number, H: number): void {
+    if (this.output.width !== W || this.output.height !== H) {
+      this.output.width = W
+      this.output.height = H
+    }
+    if (this.person.width !== W || this.person.height !== H) {
+      this.person.width = W
+      this.person.height = H
+    }
+  }
+}
+
+function must2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
+  const ctx = c.getContext('2d')
+  if (!ctx) throw new Error('2d context unavailable')
+  return ctx
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+/** Draw img covering WxH, centered, preserving aspect ratio. */
+function drawCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  W: number,
+  H: number
+): void {
+  const iw = img.naturalWidth
+  const ih = img.naturalHeight
+  const scale = Math.max(W / iw, H / ih)
+  const dw = iw * scale
+  const dh = ih * scale
+  ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh)
+}
