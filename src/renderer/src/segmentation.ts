@@ -1,8 +1,15 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
 
+export interface SegmentMask {
+  /** Soft foreground values in row-major order, width x height. */
+  data: Float32Array
+  width: number
+  height: number
+}
+
 export interface SegmenterHandle {
-  /** Soft foreground mask at model output resolution, or null when frame had no subject. */
-  segment(video: HTMLVideoElement, timestampMs: number): Promise<Float32Array | null>
+  /** Soft foreground mask, or null when the frame had no subject. */
+  segment(video: HTMLVideoElement, timestampMs: number): Promise<SegmentMask | null>
   delegate: string
 }
 
@@ -37,7 +44,8 @@ export async function createSegmenter(): Promise<SegmenterHandle> {
           const result = segmenter.segmentForVideo(video, timestampMs)
           const mask = result.confidenceMasks?.[0]
           if (!mask) return null
-          const out = mask.getAsFloat32Array()
+          const data = mask.getAsFloat32Array()
+          const out = { data, width: mask.width, height: mask.height }
           mask.close()
           return out
         }

@@ -1,6 +1,6 @@
 import './style.css'
 import { listCameras, startCamera } from './camera'
-import { createSegmenter, type SegmenterHandle } from './segmentation'
+import { createSegmenter, type SegmenterHandle, type SegmentMask } from './segmentation'
 import { Compositor, type EffectKind } from './compositor'
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -187,7 +187,7 @@ async function frameLoop(): Promise<void> {
     state.busy = true
 
     const needsMask = compositorState.effect !== 'none' && state.segmenter !== null
-    let mask: Float32Array | null = null
+    let mask: SegmentMask | null = null
     let inferMs = 0
 
     if (needsMask) {

@@ -1,3 +1,5 @@
+import type { SegmentMask } from './segmentation'
+
 export type EffectKind = 'replace' | 'blur' | 'none'
 
 export interface CompositeState {
@@ -47,10 +49,10 @@ export class Compositor {
 
   /**
    * @param video ready-to-draw video frame
-   * @param mask soft mask as Float32Array (model resolution), or null when
-   *             the effect does not need one / no subject detected
+   * @param mask soft mask, or null when the effect does not need one /
+   *             no subject detected
    */
-  render(video: HTMLVideoElement, mask: Float32Array | null): void {
+  render(video: HTMLVideoElement, mask: SegmentMask | null): void {
     const W = video.videoWidth
     const H = video.videoHeight
     if (W === 0 || H === 0) return
@@ -78,35 +80,41 @@ export class Compositor {
     video: HTMLVideoElement,
     W: number,
     H: number,
-    mask: Float32Array | null
+    mask: SegmentMask | null
   ): void {
     this.personCtx.clearRect(0, 0, W, H)
     this.drawVideoMirrored(this.personCtx, video, W, H)
 
     if (mask) {
-      this.paintMask(mask)
+      this.paintMask(mask.data, mask.width, mask.height)
+      this.personCtx.save()
+      if (this.state.mirror) {
+        this.personCtx.translate(W, 0)
+        this.personCtx.scale(-1, 1)
+      }
       this.personCtx.globalCompositeOperation = 'destination-in'
       this.personCtx.drawImage(this.maskCanvas, 0, 0, W, H)
       this.personCtx.globalCompositeOperation = 'source-over'
+      this.personCtx.restore()
     }
   }
 
-  private paintMask(mask: Float32Array): void {
-    const size = Math.round(Math.sqrt(mask.length))
-    if (!this.maskImage || this.maskImage.width !== size || this.maskImage.height !== size) {
-      this.maskCanvas.width = size
-      this.maskCanvas.height = size
-      this.maskImage = this.maskCtx.createImageData(size, size)
+  private paintMask(data: Float32Array, mw: number, mh: number): void {
+    if (!this.maskImage || this.maskImage.width !== mw || this.maskImage.height !== mh) {
+      this.maskCanvas.width = mw
+      this.maskCanvas.height = mh
+      this.maskImage = this.maskCtx.createImageData(mw, mh)
     }
 
-    const data = this.maskImage.data
+    const px = this.maskImage.data
     const soft = clamp01(this.state.softness)
     const threshold = 0.5
     const half = soft / 2
     const lo = threshold - half
     const hi = threshold + half
-    for (let i = 0; i < mask.length; i++) {
-      const v = clamp01(mask[i])
+    const n = mw * mh
+    for (let i = 0; i < n; i++) {
+      const v = clamp01(data[i])
       let alpha = 0
       if (v > lo) {
         if (v >= hi || soft === 0) {
@@ -116,10 +124,10 @@ export class Compositor {
         }
       }
       const j = i * 4
-      data[j] = 255
-      data[j + 1] = 255
-      data[j + 2] = 255
-      data[j + 3] = Math.round(alpha * 255)
+      px[j] = 255
+      px[j + 1] = 255
+      px[j + 2] = 255
+      px[j + 3] = Math.round(alpha * 255)
     }
     this.maskCtx.putImageData(this.maskImage, 0, 0)
   }
