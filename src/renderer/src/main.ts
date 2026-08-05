@@ -141,12 +141,45 @@ const compositorState = {
 }
 
 // ---------- render loop ----------
+const INFER_TIMEOUT_MS = 2000
+const STALL_RECOVER_MS = 2500
+
+async function restartStream(): Promise<void> {
+  console.warn('[stream] camera stalled, restarting stream')
+  statRes.textContent = 'recovering\u2026'
+  stopStream()
+  await startStream()
+  if (state.running) statRes.textContent = `${statRes.textContent} \u00b7 auto-recovered`
+}
+
 async function frameLoop(): Promise<void> {
+  let lastFrameTime = -1
+  let lastFrameWall = 0
+
   while (true) {
     if (!state.running) {
       await new Promise((r) => setTimeout(r, 120))
       continue
     }
+
+    const now = performance.now()
+    const ct = video.currentTime
+
+    if (!Number.isFinite(ct) || ct === lastFrameTime) {
+      if (lastFrameWall !== 0 && now - lastFrameWall > STALL_RECOVER_MS) {
+        await restartStream()
+        lastFrameTime = -1
+        lastFrameWall = 0
+      } else if (lastFrameWall === 0) {
+        lastFrameWall = now
+      }
+      await new Promise((r) => requestAnimationFrame(r))
+      continue
+    }
+
+    lastFrameTime = ct
+    lastFrameWall = now
+
     if (state.busy || video.readyState < 2) {
       await new Promise((r) => requestAnimationFrame(r))
       continue
@@ -160,7 +193,13 @@ async function frameLoop(): Promise<void> {
     if (needsMask) {
       const t0 = performance.now()
       try {
-        mask = await state.segmenter!.segment(video, t0)
+        const timedOut = await Promise.race([
+          state.segmenter!.segment(video, t0).then((m) => ({ m })),
+          new Promise<{ m: null }>((r) =>
+            setTimeout(() => r({ m: null }), INFER_TIMEOUT_MS)
+          )
+        ])
+        mask = timedOut.m
       } catch (err) {
         console.error('[stream] inference failed', err)
       }
@@ -177,7 +216,6 @@ async function frameLoop(): Promise<void> {
     fpsAccum += compMs + inferMs
     state.busy = false
 
-    const now = performance.now()
     if (now - lastFpsSample >= 500) {
       statFps.textContent = frames.toFixed(0)
       frames = 0
