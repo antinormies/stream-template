@@ -26,7 +26,20 @@ interface PendingJob {
   resolve: (result: SynthesizeResult) => void
   reject: (err: Error) => void
   onStatus?: (message: string) => void
+  /** Kept so the job can be re-sent to a fresh child after a crash. */
+  request: { id: number; text: string; opts: Omit<SynthesizeOptions, 'onStatus'> }
+  attempts: number
 }
+
+/**
+ * The worker occasionally dies mid-job (observed: exit 133 / SIGTRAP) when the
+ * machine is under heavy combined load — camera segmentation, Live2D and the
+ * docked chat page all competing with a multi-threaded CPU inference pass. The
+ * failure is transient: a fresh child normally completes the same text, so each
+ * job gets one retry before the caller sees an error. Without this a crash
+ * silently drops a chat reply.
+ */
+const MAX_ATTEMPTS = 2
 
 export class TtsEngine {
   private child: UtilityProcess | null = null
@@ -74,11 +87,33 @@ export class TtsEngine {
       this.failAll(new Error(`TTS engine error: ${message}`))
     })
     child.on('exit', (code) => {
-      if (code !== 0) this.failAll(new Error(`TTS engine exited with code ${code}`))
       this.child = null
+      if (code === 0) return
+      this.recover(new Error(`TTS engine exited with code ${code}`))
     })
     this.child = child
     return child
+  }
+
+  /** Re-runs jobs that still have an attempt left; fails the rest. */
+  private recover(err: Error): void {
+    const jobs = [...this.pending.values()]
+    this.pending.clear()
+    for (const job of jobs) {
+      if (job.attempts >= MAX_ATTEMPTS) {
+        job.reject(err)
+        continue
+      }
+      job.attempts += 1
+      job.onStatus?.('Speech engine restarted, retrying\u2026')
+      this.pending.set(job.request.id, job)
+      try {
+        this.ensureChild().postMessage(job.request)
+      } catch (spawnErr) {
+        this.pending.delete(job.request.id)
+        job.reject(spawnErr instanceof Error ? spawnErr : new Error(String(spawnErr)))
+      }
+    }
   }
 
   private failAll(err: Error): void {
@@ -91,9 +126,10 @@ export class TtsEngine {
   synthesize(text: string, opts: SynthesizeOptions = {}): Promise<SynthesizeResult> {
     const id = ++this.nextId
     const { onStatus, ...forwarded } = opts
+    const request = { id, text, opts: forwarded }
     return new Promise<SynthesizeResult>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onStatus })
-      this.ensureChild().postMessage({ id, text, opts: forwarded })
+      this.pending.set(id, { resolve, reject, onStatus, request, attempts: 1 })
+      this.ensureChild().postMessage(request)
     })
   }
 

@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { TtsEngine } from './tts'
+import { FishTts, loadFishApiKey } from './fish-tts'
 import { ChatViewHost } from './chatview'
 import { llmChat, llmHealth, cancelLlm, type LlmConfig, type LlmMessage } from './llm'
 import type { ScrapeConfig } from '../shared/chat'
@@ -205,13 +206,37 @@ ipcMain.handle('background:list', (): string[] => {
 })
 
 const ttsEngine = new TtsEngine(join(resourceRoot(), 'tts', 'f5-id'))
+const fishTts = loadFishApiKey() ? new FishTts(loadFishApiKey() as string) : null
+
+/** Whether the online (Fish Audio) engine can be used right now. */
+ipcMain.handle('tts:info', (): { onlineAvailable: boolean } => ({
+  onlineAvailable: fishTts !== null
+}))
 
 ipcMain.handle(
   'tts:speak',
   async (
     event: Electron.IpcMainInvokeEvent,
-    payload: { text: string; speed?: number; nfeSteps?: number; refWav?: string; refText?: string }
+    payload: {
+      text: string
+      speed?: number
+      nfeSteps?: number
+      refWav?: string
+      refText?: string
+      engine?: 'online' | 'local'
+    }
   ): Promise<{ samples: ArrayBuffer; sampleRate: number }> => {
+    const engine = payload.engine ?? 'local'
+    if (engine === 'online') {
+      if (!fishTts) {
+        throw new Error('Online TTS is not configured: add fish_audio_key to .env and restart.')
+      }
+      const result = await fishTts.synthesize(payload.text, {
+        speed: payload.speed,
+        onStatus: (message) => event.sender.send('tts:status', message)
+      })
+      return { samples: result.samples.buffer as ArrayBuffer, sampleRate: result.sampleRate }
+    }
     const result = await ttsEngine.synthesize(payload.text, {
       speed: payload.speed,
       nfeSteps: payload.nfeSteps,

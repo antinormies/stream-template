@@ -88,9 +88,9 @@
               <label for="chk-chat-auto">Auto-reply with AI</label>
               <input type="checkbox" id="chk-chat-auto" />
               <p class="hint">
-                Each new comment goes to gemma via llama.cpp, then to TTS. Speech takes tens of
-                seconds per reply, so only the newest comments are answered &#8212; the rest are
-                skipped on purpose.
+                Each new comment goes to gemma via llama.cpp, then to TTS. Reply speed follows the
+                speech engine: online (Fish Audio) is ~1&#8211;3 s, local is tens of seconds per reply,
+                so only the newest comments are answered &#8212; the rest are skipped on purpose.
               </p>
             </div>
 
@@ -249,6 +249,17 @@
           <summary>Speech (Indonesian TTS)</summary>
           <div class="section-body">
             <div class="control">
+              <label for="sel-tts-engine">Speech engine</label>
+              <select id="sel-tts-engine">
+                <option value="online" selected>Fish Audio (online, fast)</option>
+                <option value="local">Local F5 (offline)</option>
+              </select>
+              <p class="hint" id="tts-engine-hint">
+                Online uses Fish Audio (~1&#8211;3 s per reply, needs fish_audio_key in .env).
+                Local runs F5-TTS ONNX on this machine (slow, ~20&#8211;60 s, no internet needed).
+              </p>
+            </div>
+            <div class="control">
               <label for="tts-text">Text</label>
               <textarea id="tts-text" rows="3" placeholder="Ketik teks Bahasa Indonesia di sini…">Halo, saya adalah asisten virtual Anda.</textarea>
             </div>
@@ -257,7 +268,7 @@
               <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
             </div>
             <div class="control">
-              <label for="rng-tts-steps">Quality <span id="tts-steps-val">8</span> steps</label>
+              <label for="rng-tts-steps">Quality <span id="tts-steps-val">8</span> steps (local only)</label>
               <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="8" />
             </div>
             <div class="control tts-buttons">

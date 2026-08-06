@@ -18,8 +18,16 @@ export interface StreamTemplateApi {
   onMaximizedChange: (cb: (maximized: boolean) => void) => () => void
   setWindowBounds: (width: number, height: number, center?: boolean) => Promise<boolean>
   ttsSpeak: (
-    payload: { text: string; speed?: number; nfeSteps?: number; refWav?: string; refText?: string }
+    payload: {
+      text: string
+      speed?: number
+      nfeSteps?: number
+      refWav?: string
+      refText?: string
+      engine?: 'online' | 'local'
+    }
   ) => Promise<{ samples: ArrayBuffer; sampleRate: number }>
+  ttsInfo: () => Promise<{ onlineAvailable: boolean }>
   onTtsStatus: (cb: (message: string) => void) => () => void
   // ---- docked chat browser (Restream / TikTok live chat) ----
   chatOpen: (url: string, bounds: DockBounds, config?: Partial<ScrapeConfig>) => Promise<boolean>
@@ -62,6 +70,7 @@ const api: StreamTemplateApi = {
     ipcRenderer.invoke('window:set-bounds', width, height, center),
   onMaximizedChange: (cb) => subscribe<boolean>('window:maximized-change', cb),
   ttsSpeak: (payload) => ipcRenderer.invoke('tts:speak', payload),
+  ttsInfo: () => ipcRenderer.invoke('tts:info'),
   onTtsStatus: (cb) => subscribe<string>('tts:status', cb),
   chatOpen: (url, bounds, config) => ipcRenderer.invoke('chatview:open', { url, bounds, config }),
   chatClose: () => ipcRenderer.invoke('chatview:close'),

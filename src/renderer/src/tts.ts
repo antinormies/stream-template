@@ -15,6 +15,8 @@ export interface TtsAudio {
   sampleRate: number
 }
 
+export type TtsEngineId = 'online' | 'local'
+
 export interface VoiceInfo {
   id: string
   label: string
@@ -25,6 +27,8 @@ export interface SpeakOptions {
   nfeSteps?: number
   refWav?: string
   refText?: string
+  /** 'online' = Fish Audio (fast, needs key), 'local' = on-disk F5 ONNX. */
+  engine?: TtsEngineId
   onStatus?: (message: string) => void
 }
 
@@ -65,6 +69,11 @@ class TtsEngine {
     return this.manifest?.voices ?? []
   }
 
+  /** Reports which engines are usable right now (online needs the .env key). */
+  engineInfo(): Promise<{ onlineAvailable: boolean }> {
+    return window.api.ttsInfo()
+  }
+
   private async loadManifest(): Promise<void> {
     try {
       const res = await fetch('app://resources/tts/f5-id/tts-manifest.json')
@@ -86,7 +95,8 @@ class TtsEngine {
         speed: opts.speed,
         nfeSteps: opts.nfeSteps,
         refWav: opts.refWav,
-        refText: opts.refText
+        refText: opts.refText,
+        engine: opts.engine
       })
       return {
         samples: new Float32Array(res.samples),

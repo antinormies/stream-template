@@ -33,6 +33,8 @@ const btnDemoSpeech = $<HTMLButtonElement>('btn-demo-speech')
 const ttsText = $<HTMLTextAreaElement>('tts-text')
 const btnTtsSpeak = $<HTMLButtonElement>('btn-tts-speak')
 const btnTtsStop = $<HTMLButtonElement>('btn-tts-stop')
+const selTtsEngine = $<HTMLSelectElement>('sel-tts-engine')
+const ttsEngineHint = $<HTMLElement>('tts-engine-hint')
 const rngTtsSpeed = $<HTMLInputElement>('rng-tts-speed')
 const ttsSpeedVal = $<HTMLSpanElement>('tts-speed-val')
 const rngTtsSteps = $<HTMLInputElement>('rng-tts-steps')
@@ -244,14 +246,7 @@ async function speakText(text: string): Promise<void> {
   btnTtsSpeak.disabled = true
   btnDemoSpeech.disabled = true
   try {
-    const audio = await tts.speak(text, {
-      speed: Number(rngTtsSpeed.value) / 100,
-      nfeSteps: Number(rngTtsSteps.value),
-      onStatus: (m) => {
-        statTtsStatus.textContent = m
-      }
-    })
-    await playTts(audio)
+    await speakAndWait(text)
   } catch (err) {
     setError(`TTS failed:\n${err instanceof Error ? err.message : String(err)}`)
     statTtsStatus.textContent = 'error'
@@ -268,11 +263,39 @@ async function speakAndWait(text: string): Promise<void> {
   const audio = await tts.speak(text, {
     speed: Number(rngTtsSpeed.value) / 100,
     nfeSteps: Number(rngTtsSteps.value),
+    engine: selTtsEngine.value as 'online' | 'local',
     onStatus: (m) => {
       statTtsStatus.textContent = m
     }
   })
   await playTts(audio)
+}
+
+/** Quality (nfe steps) only applies to the local F5 engine; grey it out online. */
+function applyTtsEngineUi(): void {
+  const online = selTtsEngine.value === 'online'
+  rngTtsSteps.disabled = online
+}
+
+/** The online engine needs fish_audio_key; if missing, force local + explain. */
+async function initTtsEngine(): Promise<void> {
+  applyTtsEngineUi()
+  try {
+    const info = await tts.engineInfo()
+    const option = selTtsEngine.querySelector<HTMLOptionElement>('option[value="online"]')
+    if (option) option.disabled = !info.onlineAvailable
+    if (!info.onlineAvailable && selTtsEngine.value === 'online') {
+      selTtsEngine.value = 'local'
+      saveSetting('sel-tts-engine', 'local')
+    }
+    if (!info.onlineAvailable) {
+      ttsEngineHint.textContent =
+        'Online TTS needs fish_audio_key in .env (repo root) then a restart. Using local F5.'
+    }
+    applyTtsEngineUi()
+  } catch {
+    /* keep defaults on info failure */
+  }
 }
 
 const chatbot = new Chatbot(async (reply) => {
@@ -708,6 +731,9 @@ rngTtsSteps.addEventListener('input', () => {
   ttsStepsVal.textContent = String(Number(rngTtsSteps.value))
 })
 ttsStepsVal.textContent = String(Number(rngTtsSteps.value))
+selTtsEngine.addEventListener('change', () => {
+  applyTtsEngineUi()
+})
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
 })
@@ -853,6 +879,7 @@ maxAgeVal.textContent = rngMaxAge.value
 applyChatbotConfig()
 void initSegmenter()
 void initAvatar()
+void initTtsEngine()
 // Camera options are populated asynchronously, so re-apply the saved camera
 // id after the list is ready.
 void populateCameras().then(() => restoreSettings())
