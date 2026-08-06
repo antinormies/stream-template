@@ -8,6 +8,7 @@
   "max_signal_length": 4096,
   "model_file_name_preprocess": "F5_Preprocess.onnx",
   "model_file_name_transformer": "F5_Transformer.onnx",
+  "model_file_name_transformer_int8": "F5_Transformer.int8.onnx",
   "model_file_name_decode": "F5_Decode.onnx",
   "voices": [
     {

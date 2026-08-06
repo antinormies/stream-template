@@ -27,8 +27,10 @@ export interface SpeakOptions {
   nfeSteps?: number
   refWav?: string
   refText?: string
-  /** 'online' = Fish Audio (fast, needs key), 'local' = on-disk F5 ONNX. */
+  /** 'online' = Edge TTS (free, needs internet), 'local' = on-disk F5 ONNX. */
   engine?: TtsEngineId
+  /** Edge voice (online engine only), e.g. `id-ID-GadisNeural`. */
+  voice?: string
   onStatus?: (message: string) => void
 }
 
@@ -96,7 +98,8 @@ class TtsEngine {
         nfeSteps: opts.nfeSteps,
         refWav: opts.refWav,
         refText: opts.refText,
-        engine: opts.engine
+        engine: opts.engine,
+        voice: opts.voice
       })
       return {
         samples: new Float32Array(res.samples),

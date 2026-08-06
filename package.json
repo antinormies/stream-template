@@ -27,7 +27,10 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.0.1",
+    "edge-tts-universal": "^1.4.0",
+    "mpg123-decoder": "^1.0.3",
     "onnxruntime-node": "^1.27.0",
+    "tiktok-live-connector": "^2.4.3",
     "wavefile": "^11.0.0"
   },
   "allowScripts": {

@@ -53,3 +53,19 @@ export const RESTREAM_SCRAPE_CONFIG: ScrapeConfig = {
   textSelector: '.message-text',
   autoDetect: true
 }
+
+/** Homegrown TikTok Webcast source settings (persisted by the renderer). */
+export interface TikTokLiveSettings {
+  username: string
+  signApiKey: string
+  enabled: boolean
+}
+
+/** Connection state of the TikTok Webcast source, mirrored to the renderer. */
+export interface TikTokLiveStatus {
+  state: 'disabled' | 'connecting' | 'connected' | 'offline' | 'error'
+  username?: string
+  title?: string
+  viewers?: number
+  error?: string
+}

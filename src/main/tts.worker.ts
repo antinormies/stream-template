@@ -1,5 +1,5 @@
 import * as ort from 'onnxruntime-node'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import { cpus } from 'node:os'
@@ -11,7 +11,8 @@ const { WaveFile } = wavefile
  * reference clip's tempo, which is unusably fast here; decoupling the duration
  * from the ref removes the rushed/mumbled output. Lower = slower/clearer.
  */
-const NATURAL_CHARS_PER_SEC = 14
+// Override the pacing with TTS_CPS=<n> (chars/sec) without rebuilding.
+const NATURAL_CHARS_PER_SEC = Number(process.env.TTS_CPS) > 0 ? Number(process.env.TTS_CPS) : 3
 
 /**
  * F5-TTS (Indonesian) inference run in an isolated OS process
@@ -38,6 +39,7 @@ interface ModelManifest {
   max_signal_length: number
   model_file_name_preprocess: string
   model_file_name_transformer: string
+  model_file_name_transformer_int8?: string
   model_file_name_decode: string
 }
 
@@ -89,15 +91,21 @@ async function createSessions(): Promise<
   [ort.InferenceSession, ort.InferenceSession, ort.InferenceSession]
 > {
   const m = manifest as ModelManifest
+  // Prefer the int8-quantized transformer on the CPU EP: it is ~4x smaller in
+  // RAM than the fp32 export, which keeps slow-paced (long) generations from
+  // hitting the native OOM abort (exit 133) under memory pressure. Falls back
+  // to fp32 if the int8 file is absent.
+  const tfName =
+    m.model_file_name_transformer_int8 &&
+    existsSync(join(modelDir, m.model_file_name_transformer_int8))
+      ? m.model_file_name_transformer_int8
+      : m.model_file_name_transformer
   return Promise.all([
     ort.InferenceSession.create(
       join(modelDir, m.model_file_name_preprocess),
       sessionOptions()
     ),
-    ort.InferenceSession.create(
-      join(modelDir, m.model_file_name_transformer),
-      sessionOptions()
-    ),
+    ort.InferenceSession.create(join(modelDir, tfName), sessionOptions()),
     ort.InferenceSession.create(
       join(modelDir, m.model_file_name_decode),
       sessionOptions()
@@ -114,7 +122,10 @@ function sessionOptions(): ort.InferenceSession.SessionOptions {
   return {
     executionProviders: ['cpu'],
     graphOptimizationLevel: 'all',
-    intraOpNumThreads: Math.max(4, Math.floor(cpus().length / 2))
+    intraOpNumThreads:
+      Number(process.env.TTS_THREADS) > 0
+        ? Number(process.env.TTS_THREADS)
+        : Math.max(4, Math.floor(cpus().length / 2))
   }
 }
 
@@ -157,19 +168,19 @@ async function synthesize(
   let refText = refTextRaw
   if (refText.length > 0 && refText.charCodeAt(refText.length - 1) < 256) refText += ' '
   const genText = text.trim().length > 0 ? text : ' '
-  let localSpeed = speed
-  if (utf8ByteLength(genText) < 10) localSpeed = 0.3
-
-  const combined = refText + genText
-  const chars = tokenizeLatin(combined)
-  const textIds = new Int32Array(chars.length)
-  for (let i = 0; i < chars.length; i++) textIds[i] = v.get(chars[i]) ?? 0
-  const seqLen = chars.length
+  // Pace is now controlled solely by NATURAL_CHARS_PER_SEC (the global "pace").
+  // A former short-text speed boost multiplied the generated duration and, at a
+  // slow pace, turned short phrases into long sequences that overflow RAM
+  // during the denoise loop (native exit 133). Removed: short text now paces at
+  // the same natural rate as everything else.
+  const localSpeed = speed
 
   const modelAudioLen = Math.floor((audioLen * m.sample_rate) / m.in_sample_rate)
   const refAudioLen = Math.floor(modelAudioLen / m.hop_length)
   const condSignalLen = refAudioLen + 1
-  const genTextBytes = utf8ByteLength(genText)
+  const nfe =
+    opts.nfeSteps && opts.nfeSteps > 0 ? Math.min(opts.nfeSteps, m.nfe_step) : m.nfe_step
+
   /**
    * Official F5 paces the generated text at the reference clip's tempo
    * (`ref_frames * genChars / refChars`). The default ref speaks at ~40 cps
@@ -177,69 +188,100 @@ async function synthesize(
    * generated text at a natural speaking rate instead, then let the speed
    * slider scale it. The decode graph emits exactly `duration - refAudioLen`
    * frames of speech.
+   *
+   * The generated text is split into chunks (TTS_CHUNK chars, default 12) and
+   * each chunk is denoised on its own. A single slow-paced / long utterance
+   * would otherwise allocate activations that exceed RAM once the rest of the
+   * app (camera, segmentation, Live2D, chat) competes for memory and kills the
+   * worker (exit 133), and would also blow the exported max_signal_length cap.
+   * Chunking caps per-pass memory and clears the length limit; because the
+   * decode graph emits only the generated (non-reference) frames, concatenating
+   * the chunks yields continuous speech.
    */
-  const naturalGenFrames = Math.max(
-    1,
-    Math.round((genTextBytes / NATURAL_CHARS_PER_SEC) * (m.sample_rate / m.hop_length) / localSpeed)
+  const chunkChars = Math.max(
+    4,
+    Number(process.env.TTS_CHUNK) > 0 ? Number(process.env.TTS_CHUNK) : 12
   )
-  const duration = refAudioLen + naturalGenFrames
-  const maxDuration = Math.max(Math.max(seqLen, condSignalLen) + 1, duration)
-  if (maxDuration > m.max_signal_length) {
-    throw new Error(
-      `Requested length ${maxDuration} exceeds exported max_signal_length ${m.max_signal_length}.`
+  const chunks = chunkLatin(genText, chunkChars)
+
+  const genSamples: Float32Array[] = []
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const chunk = chunks[ci]
+    const chunkCombined = refText + chunk
+    const cchars = tokenizeLatin(chunkCombined)
+    const cids = new Int32Array(cchars.length)
+    for (let i = 0; i < cchars.length; i++) cids[i] = v.get(cchars[i]) ?? 0
+    const cSeqLen = cchars.length
+    const cBytes = utf8ByteLength(chunk)
+    const cGenFrames = Math.max(
+      1,
+      Math.round((cBytes / NATURAL_CHARS_PER_SEC) * (m.sample_rate / m.hop_length) / localSpeed)
     )
-  }
-
-  onStatus('Acoustic preprocessing…')
-  const preOut = await pre.run({
-    [pre.inputNames[0]]: new ort.Tensor('int16', audio, [1, 1, audioLen]),
-    [pre.inputNames[1]]: new ort.Tensor('int32', textIds, [1, seqLen]),
-    [pre.inputNames[2]]: new ort.Tensor('int64', BigInt64Array.from([BigInt(maxDuration)]), [1])
-  })
-
-  const preOutNames = new Set(pre.outputNames)
-  const tInputs = tf.inputNames
-  const tOutName = tf.outputNames[0]
-  const stepInput = tInputs.find((n) => !preOutNames.has(n))
-  if (!stepInput) throw new Error('Transformer step input not found.')
-  const tConstantNames = tInputs.filter((n) => preOutNames.has(n))
-  const dInputs = dec.inputNames
-  const decodeStateInput = dInputs.find((n) => !preOutNames.has(n))
-  if (!decodeStateInput) throw new Error('Decode state input not found.')
-
-  const nfe =
-    opts.nfeSteps && opts.nfeSteps > 0 ? Math.min(opts.nfeSteps, m.nfe_step) : m.nfe_step
-  onStatus(`Generating speech (${nfe} steps)…`)
-
-  const tFeeds: Record<string, ort.Tensor> = {}
-  for (const n of tConstantNames) tFeeds[n] = preOut[n]
-  tFeeds[stepInput] = stepTensor(0)
-  let out = await tf.run(tFeeds)
-  let state = out[tOutName]
-  const stateInput = tConstantNames.find((n) => dimsEqual(preOut[n].dims, state.dims))
-  if (!stateInput) throw new Error('Could not identify transformer state input.')
-
-  const progressEvery = Math.max(1, Math.floor(nfe / 5))
-  for (let s = 1; s < nfe; s++) {
-    const feeds = { ...tFeeds }
-    feeds[stepInput] = stepTensor(s)
-    feeds[stateInput] = state
-    out = await tf.run(feeds)
-    state = out[tOutName]
-    if (s % progressEvery === 0 || s === nfe - 1) {
-      onStatus(`Generating speech… ${s + 1}/${nfe}`)
+    const cDuration = refAudioLen + cGenFrames
+    const cMax = Math.max(Math.max(cSeqLen, condSignalLen) + 1, cDuration)
+    if (cMax > m.max_signal_length) {
+      throw new Error(
+        `Chunk length ${cMax} exceeds exported max_signal_length ${m.max_signal_length}.`
+      )
     }
+
+    onStatus(`Acoustic preprocessing… (${ci + 1}/${chunks.length})`)
+    const preOut = await pre.run({
+      [pre.inputNames[0]]: new ort.Tensor('int16', audio, [1, 1, audioLen]),
+      [pre.inputNames[1]]: new ort.Tensor('int32', cids, [1, cSeqLen]),
+      [pre.inputNames[2]]: new ort.Tensor('int64', BigInt64Array.from([BigInt(cDuration)]), [1])
+    })
+
+    const preOutNames = new Set(pre.outputNames)
+    const tInputs = tf.inputNames
+    const tOutName = tf.outputNames[0]
+    const stepInput = tInputs.find((n) => !preOutNames.has(n))
+    if (!stepInput) throw new Error('Transformer step input not found.')
+    const tConstantNames = tInputs.filter((n) => preOutNames.has(n))
+    const dInputs = dec.inputNames
+    const decodeStateInput = dInputs.find((n) => !preOutNames.has(n))
+    if (!decodeStateInput) throw new Error('Decode state input not found.')
+
+    onStatus(`Generating speech (${nfe} steps)… (${ci + 1}/${chunks.length})`)
+    const tFeeds: Record<string, ort.Tensor> = {}
+    for (const n of tConstantNames) tFeeds[n] = preOut[n]
+    tFeeds[stepInput] = stepTensor(0)
+    let out = await tf.run(tFeeds)
+    let state = out[tOutName]
+    const stateInput = tConstantNames.find((n) => dimsEqual(preOut[n].dims, state.dims))
+    if (!stateInput) throw new Error('Could not identify transformer state input.')
+
+    const progressEvery = Math.max(1, Math.floor(nfe / 5))
+    for (let s = 1; s < nfe; s++) {
+      const feeds = { ...tFeeds }
+      feeds[stepInput] = stepTensor(s)
+      feeds[stateInput] = state
+      out = await tf.run(feeds)
+      state = out[tOutName]
+      if (s % progressEvery === 0 || s === nfe - 1) {
+        onStatus(`Generating speech… ${s + 1}/${nfe} (${ci + 1}/${chunks.length})`)
+      }
+    }
+
+    onStatus('Decoding waveform…')
+    const dFeeds: Record<string, ort.Tensor> = {}
+    for (const n of dInputs) dFeeds[n] = n === decodeStateInput ? state : preOut[n]
+    const decOut = await dec.run(dFeeds)
+    const decoded = ensureFloat32(decOut[dec.outputNames[0]].data as Float32Array)
+    genSamples.push(decoded)
   }
 
-  onStatus('Decoding waveform…')
-  const dFeeds: Record<string, ort.Tensor> = {}
-  for (const n of dInputs) dFeeds[n] = n === decodeStateInput ? state : preOut[n]
-  const decOut = await dec.run(dFeeds)
-  const raw = decOut[dec.outputNames[0]].data as Float32Array
-  const samples = ensureFloat32(raw)
+  let total = 0
+  for (const s of genSamples) total += s.length
+  const samples = new Float32Array(total)
+  let off = 0
+  for (const s of genSamples) {
+    samples.set(s, off)
+    off += s.length
+  }
 
   onStatus('Speech ready.')
-  return { samples, sampleRate: m.out_sample_rate }
+  return { samples: normalizeLoudness(samples), sampleRate: m.out_sample_rate }
 }
 
 function stepTensor(step: number): ort.Tensor {
@@ -257,6 +299,44 @@ function floatToPcm16(samples: Float32Array): Int16Array {
 
 function ensureFloat32(data: ArrayLike<number>): Float32Array {
   return data instanceof Float32Array ? data : Float32Array.from(data)
+}
+
+interface AudioStats {
+  rms: number
+  peak: number
+}
+
+function audioStats(samples: Float32Array): AudioStats {
+  let sumSq = 0
+  let peak = 0
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i])
+    sumSq += samples[i] * samples[i]
+    if (a > peak) peak = a
+  }
+  return { rms: Math.sqrt(sumSq / Math.max(1, samples.length)), peak }
+}
+
+/**
+ * F5-TTS output is "barely audible" not because the peak is low (it already
+ * peaks near full scale) but because the RMS is tiny — the waveform is a thin
+ * line of speech with long near-silent gaps, so it measures ~-37 dBFS RMS.
+ * Peak normalization therefore does almost nothing. Normalize by RMS to a
+ * broadcast-ish level so it's clearly audible, capping the gain so a quiet/
+ * clipped reference can't blow the signal up, and soft-clip residual peaks.
+ */
+function normalizeLoudness(samples: Float32Array, targetRms = 0.125): Float32Array {
+  const { rms } = audioStats(samples)
+  if (rms < 1e-6) return samples
+  const gain = Math.min(20, targetRms / rms)
+  const out = new Float32Array(samples.length)
+  for (let i = 0; i < samples.length; i++) {
+    let s = samples[i] * gain
+    if (s > 0.97) s = 0.97 + Math.tanh((s - 0.97) * 2) * 0.03
+    else if (s < -0.97) s = -0.97 + Math.tanh((s + 0.97) * 2) * -0.03
+    out[i] = s
+  }
+  return out
 }
 
 function dimsEqual(a: readonly number[], b: readonly number[]): boolean {
@@ -313,6 +393,45 @@ function tokenizeLatin(text: string): string[] {
     for (const c of words[i]) chars.push(c)
   }
   return chars
+}
+
+/** Split generated text into word-boundary chunks of at most `maxChars`. Long
+ * single words are hard-split so no chunk exceeds the per-pass frame budget. */
+function chunkLatin(text: string, maxChars: number): string[] {
+  const words = text.trim().split(/\s+/).filter((w) => w.length > 0)
+  if (words.length === 0) return [' ']
+  const chunks: string[] = []
+  let cur = ''
+  const pushWord = (w: string): void => {
+    if (cur.length === 0) {
+      cur = w
+      return
+    }
+    if (cur.length + 1 + w.length <= maxChars) {
+      cur = `${cur} ${w}`
+    } else {
+      chunks.push(cur)
+      cur = w
+    }
+  }
+  for (const w of words) {
+    if (w.length <= maxChars) {
+      pushWord(w)
+    } else {
+      if (cur.length > 0) {
+        chunks.push(cur)
+        cur = ''
+      }
+      let rest = w
+      while (rest.length > maxChars) {
+        chunks.push(rest.slice(0, maxChars))
+        rest = rest.slice(maxChars)
+      }
+      cur = rest
+    }
+  }
+  if (cur.length > 0) chunks.push(cur)
+  return chunks.length > 0 ? chunks : [' ']
 }
 
 interface Channel {

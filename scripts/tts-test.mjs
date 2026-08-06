@@ -14,8 +14,9 @@
 import { app, utilityProcess } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { WaveFile } from 'wavefile'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import wavefile from 'wavefile'
+const { WaveFile } = wavefile
 
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 
@@ -25,7 +26,21 @@ mkdirSync(OUT, { recursive: true })
 
 const phrases = process.argv.slice(2)
 if (phrases.length === 0) phrases.push('Halo, ini adalah suara dari asisten virtual Anda.')
-const nfe = Number(process.env.NFE ?? 8)
+
+/**
+ * Default to the model's real denoise-step count (manifest `nfe_step`). F5-TTS
+ * needs the full step budget to converge — running with a low value (e.g. the
+ * old default of 8) produces under-denoised noise that is not speech. Override
+ * with NFE=<steps> only for quick experiments.
+ */
+let manifestNfe = 32
+try {
+  const m = JSON.parse(readFileSync(join(MODEL_DIR, 'tts-manifest.json'), 'utf-8'))
+  if (typeof m.nfe_step === 'number' && m.nfe_step > 0) manifestNfe = m.nfe_step
+} catch {
+  /* fall back to 32 */
+}
+const nfe = Number(process.env.NFE ?? manifestNfe)
 
 function synthesize(text) {
   return new Promise((resolve, reject) => {
@@ -36,7 +51,7 @@ function synthesize(text) {
     })
     child.on('message', (msg) => {
       if (msg?.type === 'status') return
-      if (msg?.type === 'result') resolve({ samples: msg.samples, sampleRate: msg.sampleRate })
+      if (msg?.type === 'result') resolve({ samples: msg.samples, sampleRate: msg.sampleRate, preRms: msg.preRms, prePeak: msg.prePeak })
       else if (msg?.type === 'error') reject(new Error(msg.message))
     })
     child.on('error', reject)
@@ -89,19 +104,21 @@ app.whenReady().then(async () => {
       const t0 = Date.now()
       const { samples, sampleRate } = await synthesize(phrase)
       const ms = Date.now() - t0
-      const raw = stats(samples)
+      const out = stats(samples)
       writeWav(join(OUT, `${i}-raw.wav`), samples, sampleRate)
-      writeWav(join(OUT, `${i}-norm.wav`), normalize(samples), sampleRate)
+      const norm = normalize(samples, 0.707)
+      writeWav(join(OUT, `${i}-norm.wav`), norm, sampleRate)
+      const db = (x) => (x <= 0 ? -Infinity : 20 * Math.log10(x))
       console.log(`   ok   ${ms} ms  rate=${sampleRate}Hz  dur=${(samples.length / sampleRate).toFixed(2)}s`)
-      console.log(`   RAW  rms=${raw.rmsDb.toFixed(1)} dBFS  peak=${raw.peakDb.toFixed(1)} dBFS  ${raw.silent ? 'SILENT' : `samples=${raw.len}`}`)
-      console.log(`   -> ${OUT}/${i}-raw.wav (as app plays) | ${i}-norm.wav (loud)`)
-      if (raw.silent) ok = false
+      console.log(`   OUT  (app plays) rms=${out.rmsDb.toFixed(1)} dBFS  peak=${out.peakDb.toFixed(1)} dBFS  ${out.silent ? 'SILENT' : `samples=${out.len}`}`)
+      console.log(`   -> ${OUT}/${i}-raw.wav  (and ${i}-norm.wav, peak-normalized for listening)`)
+      if (out.silent) ok = false
     } catch (err) {
       ok = false
       console.log(`   FAIL ${err.message}`)
     }
     console.log('')
   }
-  console.log(ok ? 'RESULT: audio produced — compare RAW vs NORM levels above' : 'RESULT: FAILURES (see above)')
+  console.log(ok ? 'RESULT: audio produced (see OUT rms/peak above)' : 'RESULT: FAILURES (see above)')
   app.quit()
 })

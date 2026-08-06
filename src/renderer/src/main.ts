@@ -34,7 +34,7 @@ const ttsText = $<HTMLTextAreaElement>('tts-text')
 const btnTtsSpeak = $<HTMLButtonElement>('btn-tts-speak')
 const btnTtsStop = $<HTMLButtonElement>('btn-tts-stop')
 const selTtsEngine = $<HTMLSelectElement>('sel-tts-engine')
-const ttsEngineHint = $<HTMLElement>('tts-engine-hint')
+const selEdgeVoice = $<HTMLSelectElement>('sel-edge-voice')
 const rngTtsSpeed = $<HTMLInputElement>('rng-tts-speed')
 const ttsSpeedVal = $<HTMLSpanElement>('tts-speed-val')
 const rngTtsSteps = $<HTMLInputElement>('rng-tts-steps')
@@ -70,6 +70,10 @@ const btnSelApply = $<HTMLButtonElement>('btn-sel-apply')
 const chatFeed = $<HTMLElement>('chat-feed')
 const statChatView = $<HTMLSpanElement>('stat-chat-view')
 const statChatLlm = $<HTMLSpanElement>('stat-chat-llm')
+const chkTikTokEnable = $<HTMLInputElement>('chk-tiktok-enable')
+const tikTokUsername = $<HTMLInputElement>('tiktok-username')
+const tikTokSignKey = $<HTMLInputElement>('tiktok-sign-key')
+const statTikTok = $<HTMLSpanElement>('stat-tiktok')
 const btnStart = $<HTMLButtonElement>('btn-start')
 const btnStreaming = $<HTMLButtonElement>('btn-streaming')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
@@ -264,6 +268,7 @@ async function speakAndWait(text: string): Promise<void> {
     speed: Number(rngTtsSpeed.value) / 100,
     nfeSteps: Number(rngTtsSteps.value),
     engine: selTtsEngine.value as 'online' | 'local',
+    voice: selEdgeVoice.value,
     onStatus: (m) => {
       statTtsStatus.textContent = m
     }
@@ -275,9 +280,10 @@ async function speakAndWait(text: string): Promise<void> {
 function applyTtsEngineUi(): void {
   const online = selTtsEngine.value === 'online'
   rngTtsSteps.disabled = online
+  selEdgeVoice.disabled = !online
 }
 
-/** The online engine needs fish_audio_key; if missing, force local + explain. */
+/** Edge TTS needs no key — online is always available; just refresh the UI. */
 async function initTtsEngine(): Promise<void> {
   applyTtsEngineUi()
   try {
@@ -287,10 +293,6 @@ async function initTtsEngine(): Promise<void> {
     if (!info.onlineAvailable && selTtsEngine.value === 'online') {
       selTtsEngine.value = 'local'
       saveSetting('sel-tts-engine', 'local')
-    }
-    if (!info.onlineAvailable) {
-      ttsEngineHint.textContent =
-        'Online TTS needs fish_audio_key in .env (repo root) then a restart. Using local F5.'
     }
     applyTtsEngineUi()
   } catch {
@@ -841,6 +843,31 @@ window.api.onChatPicked((picked) => {
   void window.api.chatSetConfig(scrapeConfig())
   statChatView.textContent = `picked ${picked.messageSelector}`
 })
+
+// ---------- native TikTok LIVE source ----------
+function pushTikTokSettings(): void {
+  void window.api.chatTikTokConfigure({
+    username: tikTokUsername.value,
+    signApiKey: tikTokSignKey.value,
+    enabled: chkTikTokEnable.checked
+  })
+}
+chkTikTokEnable.addEventListener('change', pushTikTokSettings)
+tikTokUsername.addEventListener('change', pushTikTokSettings)
+tikTokSignKey.addEventListener('change', pushTikTokSettings)
+window.api.onChatTikTokStatus((status) => {
+  if (status.state === 'error') {
+    statTikTok.textContent = `error: ${status.error ?? 'unknown'}`
+    return
+  }
+  const parts: string[] = [status.state]
+  if (status.title) parts.push(status.title)
+  if (typeof status.viewers === 'number') parts.push(`${status.viewers} viewers`)
+  if (status.error) parts.push(status.error)
+  statTikTok.textContent = parts.join(' \u00b7 ')
+})
+pushTikTokSettings()
+
 chatbot.on(onChatbotEvent)
 
 // ---------- boot ----------

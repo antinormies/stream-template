@@ -4,7 +4,9 @@ import type {
   DockBounds,
   PickedSelectors,
   ScrapeConfig,
-  ScrapedComment
+  ScrapedComment,
+  TikTokLiveSettings,
+  TikTokLiveStatus
 } from '../shared/chat'
 import type { LlmConfig, LlmHealth, LlmMessage, LlmReply } from '../main/llm'
 
@@ -25,6 +27,7 @@ export interface StreamTemplateApi {
       refWav?: string
       refText?: string
       engine?: 'online' | 'local'
+      voice?: string
     }
   ) => Promise<{ samples: ArrayBuffer; sampleRate: number }>
   ttsInfo: () => Promise<{ onlineAvailable: boolean }>
@@ -43,6 +46,10 @@ export interface StreamTemplateApi {
   onChatComment: (cb: (comment: ScrapedComment) => void) => () => void
   onChatViewStatus: (cb: (status: ChatViewStatus) => void) => () => void
   onChatPicked: (cb: (picked: PickedSelectors) => void) => () => void
+  // ---- native TikTok LIVE Webcast source ----
+  chatTikTokConfigure: (settings: TikTokLiveSettings) => Promise<void>
+  chatTikTokStop: () => Promise<void>
+  onChatTikTokStatus: (cb: (status: TikTokLiveStatus) => void) => () => void
   // ---- local llama.cpp ----
   llmChat: (config: LlmConfig, messages: LlmMessage[]) => Promise<LlmReply>
   llmHealth: (baseUrl: string) => Promise<LlmHealth>
@@ -85,6 +92,9 @@ const api: StreamTemplateApi = {
   onChatComment: (cb) => subscribe<ScrapedComment>('chat:comment', cb),
   onChatViewStatus: (cb) => subscribe<ChatViewStatus>('chat:view-status', cb),
   onChatPicked: (cb) => subscribe<PickedSelectors>('chat:picked', cb),
+  chatTikTokConfigure: (settings) => ipcRenderer.invoke('tiktok:configure', settings),
+  chatTikTokStop: () => ipcRenderer.invoke('tiktok:stop'),
+  onChatTikTokStatus: (cb) => subscribe<TikTokLiveStatus>('chat:tiktok-status', cb),
   llmChat: (config, messages) => ipcRenderer.invoke('llm:chat', { config, messages }),
   llmHealth: (baseUrl) => ipcRenderer.invoke('llm:health', baseUrl),
   llmCancel: () => ipcRenderer.invoke('llm:cancel')

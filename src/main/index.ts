@@ -3,10 +3,11 @@ import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { TtsEngine } from './tts'
-import { FishTts, loadFishApiKey } from './fish-tts'
+import { EdgeTts } from './edge-tts'
 import { ChatViewHost } from './chatview'
+import { TikTokLiveSource } from './tiktok-live'
 import { llmChat, llmHealth, cancelLlm, type LlmConfig, type LlmMessage } from './llm'
-import type { ScrapeConfig } from '../shared/chat'
+import type { ScrapeConfig, ScrapedComment } from '../shared/chat'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -206,11 +207,11 @@ ipcMain.handle('background:list', (): string[] => {
 })
 
 const ttsEngine = new TtsEngine(join(resourceRoot(), 'tts', 'f5-id'))
-const fishTts = loadFishApiKey() ? new FishTts(loadFishApiKey() as string) : null
+const edgeTts = new EdgeTts()
 
-/** Whether the online (Fish Audio) engine can be used right now. */
+/** Edge TTS needs no key, so the online engine is available whenever online. */
 ipcMain.handle('tts:info', (): { onlineAvailable: boolean } => ({
-  onlineAvailable: fishTts !== null
+  onlineAvailable: true
 }))
 
 ipcMain.handle(
@@ -224,15 +225,14 @@ ipcMain.handle(
       refWav?: string
       refText?: string
       engine?: 'online' | 'local'
+      voice?: string
     }
   ): Promise<{ samples: ArrayBuffer; sampleRate: number }> => {
     const engine = payload.engine ?? 'local'
     if (engine === 'online') {
-      if (!fishTts) {
-        throw new Error('Online TTS is not configured: add fish_audio_key to .env and restart.')
-      }
-      const result = await fishTts.synthesize(payload.text, {
+      const result = await edgeTts.synthesize(payload.text, {
         speed: payload.speed,
+        voice: payload.voice,
         onStatus: (message) => event.sender.send('tts:status', message)
       })
       return { samples: result.samples.buffer as ArrayBuffer, sampleRate: result.sampleRate }
@@ -255,7 +255,18 @@ function extOf(path: string): string {
 
 // ---------- live chat: docked browser + local LLM ----------
 
+const recentComments = new Map<string, number>()
+function dedupeComment(comment: ScrapedComment): boolean {
+  const key = `${comment.author}|${comment.text}`.toLowerCase()
+  const now = Date.now()
+  if (recentComments.has(key) && now - (recentComments.get(key) ?? 0) < 1500) return false
+  recentComments.set(key, now)
+  if (recentComments.size > 512) recentComments.delete(recentComments.keys().next().value as string)
+  return true
+}
+
 chatView.onComment((comment) => {
+  if (!dedupeComment(comment)) return
   mainWindow?.webContents.send('chat:comment', comment)
 })
 chatView.onStatus((status) => {
@@ -264,6 +275,23 @@ chatView.onStatus((status) => {
 chatView.onPicked((picked) => {
   mainWindow?.webContents.send('chat:picked', picked)
 })
+
+const tikTokSource = new TikTokLiveSource()
+tikTokSource.onComment((comment) => {
+  if (!dedupeComment(comment)) return
+  mainWindow?.webContents.send('chat:comment', comment)
+})
+tikTokSource.onStatus((status) => {
+  mainWindow?.webContents.send('chat:tiktok-status', status)
+})
+
+ipcMain.handle(
+  'tiktok:configure',
+  (_e, settings: { username: string; signApiKey: string; enabled: boolean }) => {
+    tikTokSource.configure(settings)
+  }
+)
+ipcMain.handle('tiktok:stop', () => tikTokSource.disconnect())
 
 ipcMain.handle(
   'chatview:open',

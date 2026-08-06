@@ -66,7 +66,7 @@
                 type="text"
                 id="chat-url"
                 spellcheck="false"
-                value="https://chat.restream.io/chat"
+                value="https://chat.restream.io/embed?token=823d57e3-515d-4f19-8928-d891279045a7"
                 placeholder="https://chat.restream.io/chat"
               />
               <p class="hint">
@@ -89,7 +89,7 @@
               <input type="checkbox" id="chk-chat-auto" />
               <p class="hint">
                 Each new comment goes to gemma via llama.cpp, then to TTS. Reply speed follows the
-                speech engine: online (Fish Audio) is ~1&#8211;3 s, local is tens of seconds per reply,
+                speech engine: online (Edge TTS) is ~1&#8211;3 s, local is tens of seconds per reply,
                 so only the newest comments are answered &#8212; the rest are skipped on purpose.
               </p>
             </div>
@@ -154,6 +154,33 @@
               <div class="control btn-row">
                 <button id="btn-sel-apply" class="secondary">Apply selectors</button>
               </div>
+            </details>
+
+            <details class="subsection">
+              <summary>TikTok LIVE (native WebSocket)</summary>
+              <div class="control">
+                <label for="chk-tiktok-enable">Enable TikTok source</label>
+                <input type="checkbox" id="chk-tiktok-enable" />
+                <p class="hint">
+                  Connects straight to TikTok's Webcast stream &#8212; real-time comments, no docked
+                  browser needed. Requires your username and a free Euler Stream sign API key.
+                </p>
+              </div>
+              <div class="control">
+                <label for="tiktok-username">TikTok username</label>
+                <input type="text" id="tiktok-username" spellcheck="false" placeholder="yourusername" />
+              </div>
+              <div class="control">
+                <label for="tiktok-sign-key">Euler Stream sign API key</label>
+                <input
+                  type="password"
+                  id="tiktok-sign-key"
+                  spellcheck="false"
+                  autocomplete="off"
+                  placeholder="get one at eulerstream.com"
+                />
+              </div>
+              <div class="tts-status">TikTok: <span id="stat-tiktok">&mdash;</span></div>
             </details>
 
             <div class="control">
@@ -251,12 +278,32 @@
             <div class="control">
               <label for="sel-tts-engine">Speech engine</label>
               <select id="sel-tts-engine">
-                <option value="online" selected>Fish Audio (online, fast)</option>
+                <option value="online" selected>Edge TTS (online, free unlimited)</option>
                 <option value="local">Local F5 (offline)</option>
               </select>
               <p class="hint" id="tts-engine-hint">
-                Online uses Fish Audio (~1&#8211;3 s per reply, needs fish_audio_key in .env).
-                Local runs F5-TTS ONNX on this machine (slow, ~20&#8211;60 s, no internet needed).
+                Online uses Microsoft Edge's neural voices (~1&#8211;3 s per reply, free &amp;
+                unlimited, needs internet). Local runs F5-TTS ONNX on this machine (slow, no
+                internet needed).
+              </p>
+            </div>
+            <div class="control">
+              <label for="sel-edge-voice">Edge voice</label>
+              <select id="sel-edge-voice">
+                <option value="id-ID-GadisNeural" selected>Indonesian &#8211; Gadis (female)</option>
+                <option value="id-ID-ArdiNeural">Indonesian &#8211; Ardi (male)</option>
+                <option value="en-US-AriaNeural">English US &#8211; Aria (female)</option>
+                <option value="en-US-GuyNeural">English US &#8211; Guy (male)</option>
+                <option value="en-GB-SoniaNeural">English UK &#8211; Sonia (female)</option>
+                <option value="en-GB-RyanNeural">English UK &#8211; Ryan (male)</option>
+                <option value="vi-VN-HoaiMyNeural">Vietnamese &#8211; Hoai My (female)</option>
+                <option value="ja-JP-NanamiNeural">Japanese &#8211; Nanami (female)</option>
+                <option value="ko-KR-SunHiNeural">Korean &#8211; SunHi (female)</option>
+                <option value="zh-CN-XiaoxiaoNeural">Chinese &#8211; Xiaoxiao (female)</option>
+              </select>
+              <p class="hint">
+                Each Edge voice speaks one language (no auto-detect like Fish had). Pick the one
+                matching your stream.
               </p>
             </div>
             <div class="control">
@@ -268,8 +315,8 @@
               <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
             </div>
             <div class="control">
-              <label for="rng-tts-steps">Quality <span id="tts-steps-val">8</span> steps (local only)</label>
-              <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="8" />
+              <label for="rng-tts-steps">Quality <span id="tts-steps-val">32</span> steps (local only)</label>
+              <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="32" />
             </div>
             <div class="control tts-buttons">
               <button id="btn-tts-speak" class="primary">Speak</button>
