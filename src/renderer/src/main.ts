@@ -4,6 +4,7 @@ import { createSegmenter, type SegmenterHandle, type SegmentMask } from './segme
 import { Compositor, type EffectKind } from './compositor'
 import { PreviewTransform } from './view'
 import { createAvatar, type AvatarHandle } from './avatar'
+import { tts, type TtsAudio } from './tts'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -21,7 +22,14 @@ const avatarLayer = $<HTMLElement>('avatar-layer')
 const avatarCanvas = $<HTMLCanvasElement>('avatar-canvas')
 const avatarHandle = $<HTMLElement>('avatar-handle')
 const btnDemoSpeech = $<HTMLButtonElement>('btn-demo-speech')
+const ttsText = $<HTMLTextAreaElement>('tts-text')
+const btnTtsSpeak = $<HTMLButtonElement>('btn-tts-speak')
+const btnTtsStop = $<HTMLButtonElement>('btn-tts-stop')
+const rngTtsSpeed = $<HTMLInputElement>('rng-tts-speed')
+const ttsSpeedVal = $<HTMLSpanElement>('tts-speed-val')
+const statTtsStatus = $<HTMLSpanElement>('stat-tts-status')
 const btnStart = $<HTMLButtonElement>('btn-start')
+const btnStreaming = $<HTMLButtonElement>('btn-streaming')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
 const selCamera = $<HTMLSelectElement>('sel-camera')
 const selResolution = $<HTMLSelectElement>('sel-resolution')
@@ -70,6 +78,27 @@ const compositor = new Compositor(output, bgLayer, stage, {
 const preview = new PreviewTransform(stage, view, viewHandle)
 const avatarPreview = new PreviewTransform(stage, avatarLayer, avatarHandle)
 
+// ---------- streaming / OBS ----------
+let streaming = false
+let editorBounds = { width: window.innerWidth, height: window.innerHeight }
+
+async function toggleStreaming(): Promise<void> {
+  if (!streaming) {
+    editorBounds = { width: window.innerWidth, height: window.innerHeight }
+    streaming = true
+    document.body.classList.add('streaming')
+    const [rw, rh] = selResolution.value.split('x').map(Number)
+    const W = video.videoWidth || rw
+    const H = video.videoHeight || rh
+    await window.api.setWindowBounds(W, H, true)
+  } else {
+    streaming = false
+    document.body.classList.remove('streaming')
+    await window.api.setWindowBounds(editorBounds.width, editorBounds.height, false)
+  }
+  btnStreaming.textContent = streaming ? 'Exit streaming' : 'Streaming mode'
+}
+
 // ---------- stats ----------
 let frames = 0
 let fpsAccum = 0
@@ -92,22 +121,78 @@ async function initAvatar(): Promise<void> {
   }
 }
 
-function demoSpeak(): void {
-  if (!avatar) return
-  const DUR = 3000
-  const t0 = performance.now()
-  const step = () => {
-    if (!avatar) return
-    const t = performance.now() - t0
-    if (t > DUR) {
-      avatar.setMouth(0)
-      return
+// ---------- TTS playback + lip-sync ----------
+let audioCtx: AudioContext | null = null
+let ttsSource: AudioBufferSourceNode | null = null
+let mouthRaf = 0
+
+function stopTts(): void {
+  if (ttsSource) {
+    try {
+      ttsSource.stop()
+    } catch {
+      /* already stopped */
     }
-    const fade = 0.25 + 0.75 * Math.max(0, 1 - t / DUR)
-    avatar.setMouth(Math.abs(Math.sin(t / 90)) * fade)
-    requestAnimationFrame(step)
+    ttsSource = null
   }
-  step()
+  cancelAnimationFrame(mouthRaf)
+  avatar?.setMouth(0)
+}
+
+async function playTts(audio: TtsAudio): Promise<void> {
+  if (!avatar) return
+  stopTts()
+  if (!audioCtx) audioCtx = new AudioContext()
+  await audioCtx.resume()
+
+  const buf = audioCtx.createBuffer(1, audio.samples.length, audio.sampleRate)
+  buf.getChannelData(0).set(audio.samples)
+
+  const src = audioCtx.createBufferSource()
+  src.buffer = buf
+  const analyser = audioCtx.createAnalyser()
+  analyser.fftSize = 1024
+  src.connect(analyser)
+  analyser.connect(audioCtx.destination)
+  ttsSource = src
+
+  const data = new Float32Array(analyser.fftSize)
+  const loop = () => {
+    analyser.getFloatTimeDomainData(data)
+    let sum = 0
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i]
+    const rms = Math.sqrt(sum / data.length)
+    avatar?.setMouth(Math.min(1, rms * 4))
+    mouthRaf = requestAnimationFrame(loop)
+  }
+  src.onended = () => {
+    cancelAnimationFrame(mouthRaf)
+    ttsSource = null
+    avatar?.setMouth(0)
+  }
+  src.start()
+  loop()
+}
+
+async function speakText(text: string): Promise<void> {
+  if (!text.trim()) return
+  btnTtsSpeak.disabled = true
+  btnDemoSpeech.disabled = true
+  try {
+    const audio = await tts.speak(text, {
+      speed: Number(rngTtsSpeed.value) / 100,
+      onStatus: (m) => {
+        statTtsStatus.textContent = m
+      }
+    })
+    await playTts(audio)
+  } catch (err) {
+    setError(`TTS failed:\n${err instanceof Error ? err.message : String(err)}`)
+    statTtsStatus.textContent = 'error'
+  } finally {
+    btnTtsSpeak.disabled = false
+    btnDemoSpeech.disabled = false
+  }
 }
 
 // ---------- segmenter ----------
@@ -312,8 +397,24 @@ btnStart.addEventListener('click', () => {
   else void startStream()
 })
 
+btnStreaming.addEventListener('click', () => void toggleStreaming())
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F12') {
+    e.preventDefault()
+    void toggleStreaming()
+  }
+})
+
 btnPickBg.addEventListener('click', () => void pickBackground())
-btnDemoSpeech.addEventListener('click', () => demoSpeak())
+btnDemoSpeech.addEventListener('click', () => void speakText(ttsText.value || 'Halo, saya adalah asisten virtual Anda.'))
+btnTtsSpeak.addEventListener('click', () => void speakText(ttsText.value))
+btnTtsStop.addEventListener('click', () => {
+  stopTts()
+  statTtsStatus.textContent = 'stopped'
+})
+rngTtsSpeed.addEventListener('input', () => {
+  ttsSpeedVal.textContent = (Number(rngTtsSpeed.value) / 100).toFixed(2)
+})
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
 })

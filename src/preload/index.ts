@@ -9,6 +9,7 @@ export interface StreamTemplateApi {
   pickBackground: () => Promise<string | null>
   isMaximized: () => Promise<boolean>
   onMaximizedChange: (cb: (maximized: boolean) => void) => () => void
+  setWindowBounds: (width: number, height: number, center?: boolean) => Promise<boolean>
 }
 
 const api: StreamTemplateApi = {
@@ -23,6 +24,8 @@ const api: StreamTemplateApi = {
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
   pickBackground: () => ipcRenderer.invoke('background:pick'),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+  setWindowBounds: (width, height, center = true) =>
+    ipcRenderer.invoke('window:set-bounds', width, height, center),
   onMaximizedChange: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized)
     ipcRenderer.on('window:maximized-change', listener)

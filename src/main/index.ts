@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -120,6 +120,24 @@ function createWindow(): void {
 ipcMain.handle('window:minimize', () => mainWindow?.minimize())
 ipcMain.handle('window:close', () => mainWindow?.close())
 ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
+ipcMain.handle('window:set-bounds', (_e, width: number, height: number, center = true): boolean => {
+  if (!mainWindow) return false
+  // Clamp to the primary display's work area (keeps a small margin) so the
+  // streaming window never overflows the screen.
+  const work = screen.getPrimaryDisplay().workArea
+  const scale = Math.min(
+    1,
+    (work.width - 80) / Math.max(width, 1),
+    (work.height - 80) / Math.max(height, 1)
+  )
+  const w = Math.max(320, Math.round(width * scale))
+  const h = Math.max(240, Math.round(height * scale))
+  const cur = mainWindow.getBounds()
+  const x = center ? Math.round(work.x + (work.width - w) / 2) : cur.x
+  const y = center ? Math.round(work.y + (work.height - h) / 2) : cur.y
+  mainWindow.setBounds({ x, y, width: w, height: h })
+  return true
+})
 ipcMain.handle('window:toggle-maximize', () => {
   if (!mainWindow) return false
   if (mainWindow.isMaximized()) {

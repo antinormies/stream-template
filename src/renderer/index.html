@@ -38,6 +38,12 @@
       </main>
 
       <aside id="controls">
+        <h2>Streaming</h2>
+        <div class="control">
+          <button id="btn-streaming" class="primary">Streaming mode</button>
+          <p class="hint">Hide the UI and size the window to the video for OBS (Window Capture &#183; F12 toggles)</p>
+        </div>
+
         <h2>Camera</h2>
         <div class="control">
           <label for="sel-resolution">Resolution</label>
@@ -88,6 +94,23 @@
         <div class="control">
           <label for="btn-demo-speech">Lip-sync test</label>
           <button id="btn-demo-speech" class="secondary">Demo speech</button>
+        </div>
+
+        <h2>Speech (Indonesian TTS)</h2>
+        <div class="control">
+          <label for="tts-text">Text</label>
+          <textarea id="tts-text" rows="3" placeholder="Ketik teks Bahasa Indonesia di sini…">Halo, saya adalah asisten virtual Anda.</textarea>
+        </div>
+        <div class="control">
+          <label for="rng-tts-speed">Speed <span id="tts-speed-val">1.00</span>&times;</label>
+          <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
+        </div>
+        <div class="control tts-buttons">
+          <button id="btn-tts-speak" class="primary">Speak</button>
+          <button id="btn-tts-stop" class="secondary">Stop</button>
+        </div>
+        <div class="control">
+          <div class="tts-status">Status: <span id="stat-tts-status">&mdash;</span></div>
         </div>
 
         <h2>Preview</h2>

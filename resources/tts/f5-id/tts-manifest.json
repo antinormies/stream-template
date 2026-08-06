@@ -1,0 +1,20 @@
+{
+  "model_series": "indo",
+  "sample_rate": 24000,
+  "in_sample_rate": 24000,
+  "out_sample_rate": 24000,
+  "hop_length": 256,
+  "nfe_step": 32,
+  "max_signal_length": 4096,
+  "model_file_name_preprocess": "F5_Preprocess.onnx",
+  "model_file_name_transformer": "F5_Transformer.onnx",
+  "model_file_name_decode": "F5_Decode.onnx",
+  "voices": [
+    {
+      "id": "default",
+      "label": "Default (Indonesian)",
+      "ref_wav": "app://resources/tts/f5-id/ref_id.wav",
+      "ref_text": "app://resources/tts/f5-id/ref_id.txt"
+    }
+  ]
+}

@@ -9,3 +9,12 @@ release/
 .idea/
 
 resources/backgrounds/
+
+# TTS model binaries (large, fetched during setup — see resources/tts/f5-id/README.md)
+resources/tts/f5-id/*.onnx
+resources/tts/f5-id/vocab.txt
+resources/tts/f5-id/ref_id.wav
+
+.kilo
+# tsc incremental build cache
+tsconfig.tsbuildinfo

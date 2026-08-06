@@ -224,6 +224,11 @@ class AvatarModel extends CubismUserModel {
     this._model.update()
 
     const gl = this.gl
+    // preserveDrawingBuffer:true keeps the buffer for drawImage, so the
+    // drawing buffer is NOT auto-cleared between frames — clear it or the
+    // previous frame gets composited on top of the current one (stacking).
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
     CubismWebGLOffscreenManager.getInstance().beginFrameProcess(gl)
 
     const projection = new CubismMatrix44()
