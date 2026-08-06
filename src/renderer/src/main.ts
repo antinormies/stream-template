@@ -5,6 +5,7 @@ import { Compositor, type EffectKind } from './compositor'
 import { PreviewTransform } from './view'
 import { createAvatar, type AvatarHandle } from './avatar'
 import { tts, type TtsAudio } from './tts'
+import { tiktokChat } from './tiktok'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -443,3 +444,4 @@ void initSegmenter()
 void initAvatar()
 void populateCameras()
 void frameLoop()
+tiktokChat.mount($('tk-root'))

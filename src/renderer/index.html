@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: blob:; connect-src 'self' app: http://localhost:* ws://localhost:*; worker-src 'self' blob:; font-src 'self' data:"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: blob: https:; connect-src 'self' app: http://localhost:* ws://localhost:*; worker-src 'self' blob:; font-src 'self' data:"
     />
     <title>Stream Template</title>
     <script src="app://resources/vendor/live2dcubismcore.min.js"></script>
@@ -112,6 +112,9 @@
         <div class="control">
           <div class="tts-status">Status: <span id="stat-tts-status">&mdash;</span></div>
         </div>
+
+        <h2>TikTok Comments</h2>
+        <div id="tk-root"></div>
 
         <h2>Preview</h2>
         <p id="hint" class="hint">Drag to move &#183; corner handle to scale &#183; double-click to fit</p>

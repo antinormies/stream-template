@@ -27,7 +27,8 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.0.1",
-    "onnxruntime-web": "^1.27.0"
+    "onnxruntime-web": "^1.27.0",
+    "tiktok-live-connector": "^2.4.3"
   },
   "allowScripts": {
     "esbuild@0.25.12": true,

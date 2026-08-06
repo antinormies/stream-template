@@ -2,8 +2,10 @@ import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen } fro
 import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { TikTokChatManager, type TikTokEvent } from './tiktok'
 
 let mainWindow: BrowserWindow | null = null
+let tiktokManager: TikTokChatManager | null = null
 
 function resourceRoot(): string {
   if (app.isPackaged) {
@@ -165,6 +167,26 @@ ipcMain.handle('background:pick', async (): Promise<string | null> => {
 
 ipcMain.handle('background:list', (): string[] => {
   return []
+})
+
+function forwardTikTokEvent(event: TikTokEvent): void {
+  mainWindow?.webContents.send('tiktok:event', event)
+}
+
+ipcMain.handle('tiktok:connect', (_e, uniqueId: string): boolean => {
+  const username = String(uniqueId ?? '').trim().replace(/^@/, '')
+  if (!username) return false
+  tiktokManager?.disconnect()
+  tiktokManager = new TikTokChatManager(username)
+  tiktokManager.on(forwardTikTokEvent)
+  tiktokManager.connect()
+  return true
+})
+
+ipcMain.handle('tiktok:disconnect', (): boolean => {
+  tiktokManager?.disconnect()
+  tiktokManager = null
+  return true
 })
 
 function extOf(path: string): string {
