@@ -2,6 +2,16 @@ import type { SegmentMask } from './segmentation'
 
 export type EffectKind = 'replace' | 'blur' | 'none'
 
+export type FilterKind =
+  | 'none'
+  | 'grayscale'
+  | 'sepia'
+  | 'invert'
+  | 'vibrant'
+  | 'warm'
+  | 'cool'
+  | 'vintage'
+
 export interface CompositeState {
   effect: EffectKind
   background: HTMLImageElement | null
@@ -9,10 +19,24 @@ export interface CompositeState {
   softness: number
   /** Mask confidence cutoff. Lower keeps more of the body (0.2-0.6). */
   threshold: number
+  /** Color filter applied to the camera frame. */
+  filter: FilterKind
 }
 
 const FALLBACK_BG = '#20293a'
 const MASK_BLUR_PX = 1.5
+
+/** CSS filter strings keyed by FilterKind. */
+const FILTER_CSS: Record<FilterKind, string> = {
+  none: 'none',
+  grayscale: 'grayscale(1)',
+  sepia: 'sepia(0.9)',
+  invert: 'invert(1)',
+  vibrant: 'saturate(1.6) contrast(1.05)',
+  warm: 'sepia(0.35) saturate(1.3) hue-rotate(-12deg)',
+  cool: 'saturate(1.1) hue-rotate(170deg) brightness(1.05)',
+  vintage: 'sepia(0.55) contrast(0.9) brightness(1.05)'
+}
 
 /**
  * Paints the current camera frame through the effect pipeline as two
@@ -185,15 +209,16 @@ export class Compositor {
     W: number,
     H: number
   ): void {
+    const filter = FILTER_CSS[this.state.filter] ?? 'none'
+    ctx.save()
     if (this.state.mirror) {
-      ctx.save()
       ctx.translate(W, 0)
       ctx.scale(-1, 1)
-      ctx.drawImage(video, 0, 0, W, H)
-      ctx.restore()
-    } else {
-      ctx.drawImage(video, 0, 0, W, H)
     }
+    ctx.filter = filter
+    ctx.drawImage(video, 0, 0, W, H)
+    ctx.filter = 'none'
+    ctx.restore()
   }
 
   private resize(W: number, H: number): void {

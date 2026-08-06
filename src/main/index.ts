@@ -2,12 +2,11 @@ import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen } fro
 import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { TikTokChatManager, type TikTokEvent } from './tiktok'
+import { TtsEngine } from './tts'
 
 let mainWindow: BrowserWindow | null = null
-let tiktokManager: TikTokChatManager | null = null
 
-function resourceRoot(): string {
+export function resourceRoot(): string {
   if (app.isPackaged) {
     return join(process.resourcesPath, 'resources')
   }
@@ -45,7 +44,11 @@ async function serveFile(request: Request, root: string): Promise<Response> {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-cache',
-      'Content-Type': mime
+      'Content-Type': mime,
+      // Cross-origin isolation so the renderer has SharedArrayBuffer, which
+      // onnxruntime-web's threaded wasm backend requires to initialize.
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'credentialless'
     }
   })
 }
@@ -66,6 +69,7 @@ const MIME_BY_EXT: Record<string, string> = {
 function installProtocolHandlers(): void {
   const resources = resourceRoot()
   const backgrounds = backgroundsRoot()
+  const renderer = join(__dirname, '../renderer')
   mkdirSync(backgrounds, { recursive: true })
 
   protocol.handle('app', (request) => {
@@ -76,6 +80,9 @@ function installProtocolHandlers(): void {
     }
     if (host === 'bg') {
       return serveFile(request, backgrounds)
+    }
+    if (host === 'renderer') {
+      return serveFile(request, renderer)
     }
     return new Response('unknown host', { status: 404 })
   })
@@ -111,7 +118,10 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    // Load via app:// so the document carries COOP/COEP headers (set in
+    // serveFile), enabling cross-origin isolation / SharedArrayBuffer for the
+    // onnxruntime-web WASM backend.
+    void mainWindow.loadURL('app://renderer/index.html')
   }
 
   mainWindow.on('closed', () => {
@@ -119,11 +129,16 @@ function createWindow(): void {
   })
 }
 
-ipcMain.handle('window:minimize', () => mainWindow?.minimize())
-ipcMain.handle('window:close', () => mainWindow?.close())
-ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
-ipcMain.handle('window:set-bounds', (_e, width: number, height: number, center = true): boolean => {
-  if (!mainWindow) return false
+function winOf(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
+  return BrowserWindow.fromWebContents(event.sender)
+}
+
+ipcMain.handle('window:minimize', (e) => winOf(e)?.minimize())
+ipcMain.handle('window:close', (e) => winOf(e)?.close())
+ipcMain.handle('window:is-maximized', (e) => winOf(e)?.isMaximized() ?? false)
+ipcMain.handle('window:set-bounds', (e, width: number, height: number, center = true): boolean => {
+  const win = winOf(e)
+  if (!win) return false
   // Clamp to the primary display's work area (keeps a small margin) so the
   // streaming window never overflows the screen.
   const work = screen.getPrimaryDisplay().workArea
@@ -134,20 +149,21 @@ ipcMain.handle('window:set-bounds', (_e, width: number, height: number, center =
   )
   const w = Math.max(320, Math.round(width * scale))
   const h = Math.max(240, Math.round(height * scale))
-  const cur = mainWindow.getBounds()
+  const cur = win.getBounds()
   const x = center ? Math.round(work.x + (work.width - w) / 2) : cur.x
   const y = center ? Math.round(work.y + (work.height - h) / 2) : cur.y
-  mainWindow.setBounds({ x, y, width: w, height: h })
+  win.setBounds({ x, y, width: w, height: h })
   return true
 })
-ipcMain.handle('window:toggle-maximize', () => {
-  if (!mainWindow) return false
-  if (mainWindow.isMaximized()) {
-    mainWindow.unmaximize()
+ipcMain.handle('window:toggle-maximize', (e) => {
+  const win = winOf(e)
+  if (!win) return false
+  if (win.isMaximized()) {
+    win.unmaximize()
   } else {
-    mainWindow.maximize()
+    win.maximize()
   }
-  return mainWindow.isMaximized()
+  return win.isMaximized()
 })
 
 ipcMain.handle('background:pick', async (): Promise<string | null> => {
@@ -169,25 +185,24 @@ ipcMain.handle('background:list', (): string[] => {
   return []
 })
 
-function forwardTikTokEvent(event: TikTokEvent): void {
-  mainWindow?.webContents.send('tiktok:event', event)
-}
+const ttsEngine = new TtsEngine(join(resourceRoot(), 'tts', 'f5-id'))
 
-ipcMain.handle('tiktok:connect', (_e, uniqueId: string): boolean => {
-  const username = String(uniqueId ?? '').trim().replace(/^@/, '')
-  if (!username) return false
-  tiktokManager?.disconnect()
-  tiktokManager = new TikTokChatManager(username)
-  tiktokManager.on(forwardTikTokEvent)
-  tiktokManager.connect()
-  return true
-})
-
-ipcMain.handle('tiktok:disconnect', (): boolean => {
-  tiktokManager?.disconnect()
-  tiktokManager = null
-  return true
-})
+ipcMain.handle(
+  'tts:speak',
+  async (
+    event: Electron.IpcMainInvokeEvent,
+    payload: { text: string; speed?: number; nfeSteps?: number; refWav?: string; refText?: string }
+  ): Promise<{ samples: ArrayBuffer; sampleRate: number }> => {
+    const result = await ttsEngine.synthesize(payload.text, {
+      speed: payload.speed,
+      nfeSteps: payload.nfeSteps,
+      refWav: payload.refWav,
+      refText: payload.refText,
+      onStatus: (message) => event.sender.send('tts:status', message)
+    })
+    return { samples: result.samples.buffer as ArrayBuffer, sampleRate: result.sampleRate }
+  }
+)
 
 function extOf(path: string): string {
   const match = /(\.[a-z0-9]+)$/i.exec(path)

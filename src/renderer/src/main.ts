@@ -1,11 +1,11 @@
 import './style.css'
 import { listCameras, startCamera } from './camera'
 import { createSegmenter, type SegmenterHandle, type SegmentMask } from './segmentation'
-import { Compositor, type EffectKind } from './compositor'
+import { Compositor, type EffectKind, type FilterKind } from './compositor'
 import { PreviewTransform } from './view'
 import { createAvatar, type AvatarHandle } from './avatar'
 import { tts, type TtsAudio } from './tts'
-import { tiktokChat } from './tiktok'
+import { restoreSettings, bindSettingsPersistence } from './settings'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -35,6 +35,7 @@ const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
 const selCamera = $<HTMLSelectElement>('sel-camera')
 const selResolution = $<HTMLSelectElement>('sel-resolution')
 const selEffect = $<HTMLSelectElement>('sel-effect')
+const selFilter = $<HTMLSelectElement>('sel-filter')
 const bgPreview = $('bg-preview')
 const chkMirror = $<HTMLInputElement>('chk-mirror')
 const rngSoftness = $<HTMLInputElement>('rng-softness')
@@ -46,6 +47,11 @@ const statInfer = $('stat-infer')
 const statComp = $('stat-comp')
 const statRes = $('stat-res')
 const errorBox = $('error')
+
+// Restore last-used values (DOM defaults already reflect the HTML, then
+// localStorage overrides them) before the compositor captures its initial
+// state, so restored effect/mirror/filter etc. are applied on boot.
+restoreSettings()
 
 const video = document.createElement('video')
 video.autoplay = true
@@ -69,11 +75,12 @@ const state: {
 }
 
 const compositor = new Compositor(output, bgLayer, stage, {
-  effect: 'replace',
+  effect: selEffect.value as EffectKind,
   background: null,
-  mirror: true,
-  softness: 0.35,
-  threshold: 0.4
+  mirror: chkMirror.checked,
+  softness: Number(rngSoftness.value) / 100,
+  threshold: Number(rngThreshold.value) / 100,
+  filter: selFilter.value as FilterKind
 })
 
 const preview = new PreviewTransform(stage, view, viewHandle)
@@ -269,6 +276,9 @@ const compositorState = {
   get effect(): EffectKind {
     return selEffect.value as EffectKind
   },
+  get filter(): FilterKind {
+    return selFilter.value as FilterKind
+  },
   get mirror(): boolean {
     return chkMirror.checked
   },
@@ -416,8 +426,12 @@ btnTtsStop.addEventListener('click', () => {
 rngTtsSpeed.addEventListener('input', () => {
   ttsSpeedVal.textContent = (Number(rngTtsSpeed.value) / 100).toFixed(2)
 })
+ttsSpeedVal.textContent = (Number(rngTtsSpeed.value) / 100).toFixed(2)
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
+})
+selFilter.addEventListener('change', () => {
+  compositor.setState({ filter: compositorState.filter })
 })
 chkMirror.addEventListener('change', () => {
   compositor.setState({ mirror: compositorState.mirror })
@@ -440,8 +454,36 @@ $('btn-max').addEventListener('click', () => void window.api.toggleMaximize())
 $('btn-close').addEventListener('click', () => void window.api.closeWindow())
 
 // ---------- boot ----------
+function initCollapsibleSections(): void {
+  const KEY = 'stream-template.sections'
+  let saved: Record<string, boolean> = {}
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+  } catch {
+    saved = {}
+  }
+  document.querySelectorAll<HTMLDetailsElement>('#controls details.section').forEach((details) => {
+    const name = details.querySelector('summary')?.textContent?.trim() ?? ''
+    if (name && name in saved) details.open = saved[name]
+    details.addEventListener('toggle', () => {
+      saved[name] = details.open
+      try {
+        localStorage.setItem(KEY, JSON.stringify(saved))
+      } catch {
+        /* storage unavailable */
+      }
+    })
+  })
+}
+
+bindSettingsPersistence()
+initCollapsibleSections()
 void initSegmenter()
 void initAvatar()
-void populateCameras()
+// Camera options are populated asynchronously, so re-apply the saved camera
+// id after the list is ready.
+void populateCameras().then(() => restoreSettings())
 void frameLoop()
-tiktokChat.mount($('tk-root'))
+// Some saved settings target controls created by mount() or populated
+// asynchronously; apply the saved values now that they exist.
+restoreSettings()
