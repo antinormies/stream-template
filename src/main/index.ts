@@ -7,7 +7,7 @@ import { EdgeTts } from './edge-tts'
 import { ChatViewHost } from './chatview'
 import { TikTokLiveSource } from './tiktok-live'
 import { llmChat, llmHealth, cancelLlm, type LlmConfig, type LlmMessage } from './llm'
-import type { ScrapeConfig, ScrapedComment } from '../shared/chat'
+import type { ScrapeConfig, ScrapedComment, Emotion } from '../shared/chat'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -226,6 +226,7 @@ ipcMain.handle(
       refText?: string
       engine?: 'online' | 'local'
       voice?: string
+      emotion?: string
     }
   ): Promise<{ samples: ArrayBuffer; sampleRate: number }> => {
     const engine = payload.engine ?? 'local'
@@ -233,6 +234,7 @@ ipcMain.handle(
       const result = await edgeTts.synthesize(payload.text, {
         speed: payload.speed,
         voice: payload.voice,
+        emotion: payload.emotion as Emotion | undefined,
         onStatus: (message) => event.sender.send('tts:status', message)
       })
       return { samples: result.samples.buffer as ArrayBuffer, sampleRate: result.sampleRate }

@@ -10,6 +10,8 @@
  * decoding), not just "Requesting speech…".
  */
 
+import type { Emotion } from '@shared/chat'
+
 export interface TtsAudio {
   samples: Float32Array
   sampleRate: number
@@ -31,6 +33,8 @@ export interface SpeakOptions {
   engine?: TtsEngineId
   /** Edge voice (online engine only), e.g. `id-ID-GadisNeural`. */
   voice?: string
+  /** Drives Edge prosody (online engine only). */
+  emotion?: Emotion
   onStatus?: (message: string) => void
 }
 
@@ -99,7 +103,8 @@ class TtsEngine {
         refWav: opts.refWav,
         refText: opts.refText,
         engine: opts.engine,
-        voice: opts.voice
+        voice: opts.voice,
+        emotion: opts.emotion
       })
       return {
         samples: new Float32Array(res.samples),

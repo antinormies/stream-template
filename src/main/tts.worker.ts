@@ -40,6 +40,7 @@ interface ModelManifest {
   model_file_name_preprocess: string
   model_file_name_transformer: string
   model_file_name_transformer_int8?: string
+  model_file_name_transformer_webgpu?: string
   model_file_name_decode: string
 }
 
@@ -64,6 +65,19 @@ let transformer: ort.InferenceSession | null = null
 let decode: ort.InferenceSession | null = null
 let vocab: Map<string, number> | null = null
 let manifest: ModelManifest | null = null
+let activeEp: 'cpu' | 'webgpu' = 'cpu'
+
+/**
+ * Execution provider for TTS. CPU is the reliable default on this machine.
+ * WebGPU (which drives the Radeon 780M via its Vulkan/Mesa-RADV driver) is
+ * selectable with TTS_EP=webgpu for experiments, but on this Mesa/RADV setup
+ * the Vulkan adapter reports a tiny maxStorageBuffersPerShaderStage (clamped to
+ * 16), so ORT's WebGPU EP falls most of F5's matmuls back to CPU through the
+ * GPU pipeline — slower than pure CPU and it pegs the iGPU (also the display),
+ * lagging the desktop. Hence CPU stays the default.
+ */
+// WebGPU is opt-in via TTS_EP=webgpu (see note above why it's not default).
+const REQUESTED_EP: 'cpu' | 'webgpu' = 'cpu'
 
 async function ensureLoaded(onStatus: (m: string) => void): Promise<void> {
   if (preprocess && transformer && decode && vocab) return
@@ -72,67 +86,80 @@ async function ensureLoaded(onStatus: (m: string) => void): Promise<void> {
     readFileSync(join(modelDir, 'tts-manifest.json'), 'utf-8')
   ) as ModelManifest
   vocab = loadVocab(join(modelDir, 'vocab.txt'))
-  const [pre, tf, dec] = await createSessions()
-  preprocess = pre
-  transformer = tf
-  decode = dec
-  onStatus('TTS engine ready (cpu).')
+  let ep: 'cpu' | 'webgpu' = REQUESTED_EP
+  try {
+    const [pre, tf, dec] = await createSessions(ep)
+    preprocess = pre
+    transformer = tf
+    decode = dec
+    activeEp = ep
+  } catch (err) {
+    if (ep === 'webgpu') {
+      onStatus('WebGPU unavailable, falling back to CPU…')
+      const [pre, tf, dec] = await createSessions('cpu')
+      preprocess = pre
+      transformer = tf
+      decode = dec
+      activeEp = 'cpu'
+    } else {
+      throw err
+    }
+  }
+  onStatus(`TTS engine ready (${activeEp}).`)
 }
 
 /**
- * Runs on the CPU EP. The WebGPU/Vulkan path was retired: this machine's iGPU is
- * also the display GPU, and a near-saturated inference pass froze the whole
- * desktop for the duration of generation. CPU inference keeps the machine
- * smooth (the desktop renders on the iGPU, untouched), at the cost of slower
- * synthesis. Load the plain transformer — the `_webgpu` cascade variant exists
- * only for the WebGPU EP.
+ * Creates the three inference sessions on the given EP. The transformer graph
+ * is EP-specific:
+ *  - webgpu: the cascade `F5_Transformer_webgpu.onnx` (its 23-way Split was
+ *    rewritten into ≤8-wide splits to fit WebGPU's storage-buffer limit), with
+ *    fp32 fallback if that file is absent.
+ *  - cpu: the int8-quantized transformer (~4x less RAM, avoids the exit-133 OOM
+ *    under memory pressure), with fp32 fallback.
  */
-async function createSessions(): Promise<
-  [ort.InferenceSession, ort.InferenceSession, ort.InferenceSession]
-> {
+async function createSessions(
+  ep: 'cpu' | 'webgpu'
+): Promise<[ort.InferenceSession, ort.InferenceSession, ort.InferenceSession]> {
   const m = manifest as ModelManifest
-  // Prefer the int8-quantized transformer on the CPU EP: it is ~4x smaller in
-  // RAM than the fp32 export, which keeps slow-paced (long) generations from
-  // hitting the native OOM abort (exit 133) under memory pressure. Falls back
-  // to fp32 if the int8 file is absent.
-  const tfName =
-    m.model_file_name_transformer_int8 &&
-    existsSync(join(modelDir, m.model_file_name_transformer_int8))
-      ? m.model_file_name_transformer_int8
-      : m.model_file_name_transformer
+  let tfName: string
+  if (ep === 'webgpu') {
+    tfName =
+      m.model_file_name_transformer_webgpu &&
+      existsSync(join(modelDir, m.model_file_name_transformer_webgpu))
+        ? m.model_file_name_transformer_webgpu
+        : m.model_file_name_transformer
+  } else {
+    tfName =
+      m.model_file_name_transformer_int8 &&
+      existsSync(join(modelDir, m.model_file_name_transformer_int8))
+        ? m.model_file_name_transformer_int8
+        : m.model_file_name_transformer
+  }
+  const so = sessionOptions(ep)
   return Promise.all([
     ort.InferenceSession.create(
       join(modelDir, m.model_file_name_preprocess),
-      sessionOptions()
+      so
     ),
-    ort.InferenceSession.create(join(modelDir, tfName), sessionOptions()),
-    ort.InferenceSession.create(
-      join(modelDir, m.model_file_name_decode),
-      sessionOptions()
-    )
+    ort.InferenceSession.create(join(modelDir, tfName), so),
+    ort.InferenceSession.create(join(modelDir, m.model_file_name_decode), so)
   ])
 }
 
-/**
- * Half the physical cores for TTS. The renderer's MediaPipe segmentation needs
- * the rest to keep the video preview live; giving TTS everything reintroduces
- * the UI stutter we moved off the main thread to avoid.
- */
-function sessionOptions(): ort.InferenceSession.SessionOptions {
-  return {
-    executionProviders: ['cpu'],
-    graphOptimizationLevel: 'all',
-    intraOpNumThreads:
+function sessionOptions(ep: 'cpu' | 'webgpu'): ort.InferenceSession.SessionOptions {
+  const opts: ort.InferenceSession.SessionOptions = {
+    executionProviders: [ep],
+    graphOptimizationLevel: 'all'
+  }
+  // Thread count only matters for the CPU EP; the GPU EP ignores it.
+  if (ep === 'cpu') {
+    opts.intraOpNumThreads =
       Number(process.env.TTS_THREADS) > 0
         ? Number(process.env.TTS_THREADS)
         : Math.max(4, Math.floor(cpus().length / 2))
   }
+  return opts
 }
-
-/**
- * This machine only (Linux + AMD iGPU): TTS runs on the CPU EP so the shared
- * iGPU stays free for desktop/rendering (see createSessions).
- */
 
 function loadVocab(path: string): Map<string, number> {
   const map = new Map<string, number>()
@@ -200,7 +227,7 @@ async function synthesize(
    */
   const chunkChars = Math.max(
     4,
-    Number(process.env.TTS_CHUNK) > 0 ? Number(process.env.TTS_CHUNK) : 12
+    Number(process.env.TTS_CHUNK) > 0 ? Number(process.env.TTS_CHUNK) : 10
   )
   const chunks = chunkLatin(genText, chunkChars)
 

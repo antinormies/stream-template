@@ -266,8 +266,33 @@
           <summary>Avatar</summary>
           <div class="section-body">
             <div class="control">
-              <label for="btn-demo-speech">Lip-sync test</label>
-              <button id="btn-demo-speech" class="secondary">Demo speech</button>
+              <label>Motions</label>
+              <div class="btn-grid">
+                <button class="secondary" data-avatar-motion="Idle">Idle</button>
+                <button class="secondary" data-avatar-motion="Tap">Tap</button>
+                <button class="secondary" data-avatar-motion="Flick">Flick</button>
+                <button class="secondary" data-avatar-motion="FlickDown">Flick down</button>
+                <button class="secondary" data-avatar-motion="FlickUp">Flick up</button>
+                <button class="secondary" data-avatar-motion="Tap@Body">Tap body</button>
+                <button class="secondary" data-avatar-motion="Flick@Body">Flick body</button>
+              </div>
+              <p class="hint">Play a motion group on the avatar to preview it.</p>
+            </div>
+            <div class="control">
+              <label>Expressions</label>
+              <div class="btn-grid">
+                <button class="secondary" data-avatar-emotion="happy">Happy</button>
+                <button class="secondary" data-avatar-emotion="excited">Excited</button>
+                <button class="secondary" data-avatar-emotion="sad">Sad</button>
+                <button class="secondary" data-avatar-emotion="angry">Angry</button>
+                <button class="secondary" data-avatar-emotion="surprised">Surprised</button>
+                <button class="secondary" data-avatar-emotion="laughing">Laughing</button>
+                <button class="secondary" data-avatar-emotion="neutral">Neutral</button>
+              </div>
+              <p class="hint">
+                Preview the <code>[emotion]</code> tags the AI picks for replies. They also tune
+                Edge TTS delivery (rate/pitch/volume).
+              </p>
             </div>
           </div>
         </details>

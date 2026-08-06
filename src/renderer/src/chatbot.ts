@@ -1,4 +1,4 @@
-import type { ScrapedComment } from '@shared/chat'
+import type { Emotion, ScrapedComment } from '@shared/chat'
 
 /**
  * Auto-reply pipeline: scraped chat comment -> local llama.cpp (gemma) -> TTS.
@@ -47,19 +47,40 @@ export type ChatbotEvent =
   | { kind: 'comment'; comment: ScrapedComment }
   | { kind: 'skipped'; comment: ScrapedComment; reason: string }
   | { kind: 'thinking'; comment: ScrapedComment }
-  | { kind: 'reply'; comment: ScrapedComment; reply: string; ms: number }
-  | { kind: 'speaking'; comment: ScrapedComment; reply: string }
+  | {
+      kind: 'reply'
+      comment: ScrapedComment
+      /** Text shown in the chat feed. */
+      reply: string
+      /** Text fed to TTS (starts with `[emotion]` as produced by the model). */
+      tts: string
+      emotion: Emotion
+      ms: number
+    }
+  | {
+      kind: 'speaking'
+      comment: ScrapedComment
+      reply: string
+      tts: string
+      emotion: Emotion
+    }
   | { kind: 'done'; comment: ScrapedComment }
   | { kind: 'error'; message: string; comment?: ScrapedComment }
   | { kind: 'queue'; size: number }
 
-/** Appended to the user's persona so replies stay speakable by the TTS model. */
+/**
+ * The LLM produces two versions of each answer: `reply` (what the stream shows)
+ * and `tts` (what gets spoken), and `tts` starts with an `[emotion]` tag so the
+ * avatar and TTS can act it out. gemma 4 needs the format spelled out.
+ */
 export const SPEECH_GUARDRAILS = [
   'Selalu jawab dalam Bahasa Indonesia yang santai dan ramah.',
-  'Jawab maksimal dua kalimat pendek.',
-  'Jangan pakai emoji, tanda bintang, markdown, tautan, atau tulisan dalam kurung.',
-  'Tulis angka dan singkatan dalam bentuk kata karena jawabanmu akan dibacakan mesin suara.',
-  'Sebut nama penonton sesekali, jangan setiap kalimat.'
+  'Jawab dalam format JSON dengan dua kolom: "reply" untuk teks yang ditampilkan di layar, dan "tts" untuk teks yang dibacakan mesin suara.',
+  '"tts" diawali tag emosi dalam kurung siku: [happy], [excited], [sad], [angry], [surprised], [laughing], atau [neutral]. Pilih yang paling cocok dengan nada komentarnya.',
+  'Isi "reply" dan "tts" maksimal dua kalimat pendek, tanpa emoji, tanda bintang, markdown, tautan, atau tulisan dalam kurung.',
+  'Tulis angka dan singkatan dalam bentuk kata karena "tts" akan dibacakan mesin suara.',
+  'Sebut nama penonton sesekali, jangan setiap kalimat.',
+  'Contoh: {"reply": "Terima kasih Rina!", "tts": "[happy] Terima kasih Rina, kamu membuatku senang!"}'
 ].join(' ')
 
 export const DEFAULT_PERSONA =
@@ -89,6 +110,7 @@ export const DEFAULT_SETTINGS: ChatbotSettings = {
 
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/gu
 const URL_RE = /\bhttps?:\/\/\S+|\bwww\.\S+/gi
+const EMOTION_RE = /\[(happy|excited|sad|angry|surprised|laughing|neutral)\]/i
 
 /** Strips everything the F5 TTS front-end cannot pronounce and trims length. */
 export function sanitizeForSpeech(input: string, maxChars: number): string {
@@ -110,6 +132,53 @@ export function sanitizeForSpeech(input: string, maxChars: number): string {
   return text.endsWith('.') ? text : `${text}.`
 }
 
+/** Extracts the leading `[emotion]` tag, defaulting to neutral. */
+function extractEmotion(input: string): Emotion {
+  const m = EMOTION_RE.exec(input)
+  return m ? (m[1].toLowerCase() as Emotion) : 'neutral'
+}
+
+export interface BotReply {
+  reply: string
+  tts: string
+  emotion: Emotion
+}
+
+/**
+ * Splits the model's JSON answer into the on-screen reply and the spoken text
+ * (with its `[emotion]` tag). Falls back to using the whole answer for both
+ * when the model does not produce valid JSON.
+ */
+export function parseBotReply(raw: string, maxChars: number): BotReply {
+  const text = raw.trim()
+  let reply = ''
+  let tts = ''
+
+  const jsonMatch = /\{[\s\S]*\}/.exec(text)
+  if (jsonMatch) {
+    try {
+      const obj = JSON.parse(jsonMatch[0]) as { reply?: unknown; tts?: unknown }
+      if (typeof obj.reply === 'string') reply = obj.reply
+      if (typeof obj.tts === 'string') tts = obj.tts
+    } catch {
+      /* malformed JSON — fall through to the whole-answer fallback */
+    }
+  }
+  if (!reply && !tts) {
+    reply = text
+    tts = text
+  }
+
+  const emotion = extractEmotion(tts)
+  // Drop the tag from the text that is actually spoken/displayed.
+  const cleanTts = tts.replace(EMOTION_RE, ' ').replace(/^["'“”\s]+/, '')
+  return {
+    reply: sanitizeForSpeech(reply, maxChars) || sanitizeForSpeech(cleanTts, maxChars),
+    tts: sanitizeForSpeech(cleanTts, maxChars),
+    emotion
+  }
+}
+
 /** Normalizes a viewer comment before it reaches the model. */
 function sanitizeComment(text: string): string {
   return text.replace(URL_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
@@ -117,7 +186,11 @@ function sanitizeComment(text: string): string {
 
 type Listener = (event: ChatbotEvent) => void
 /** Produces speech for a reply and resolves when playback has finished. */
-export type SpeakFn = (text: string, comment: ScrapedComment) => Promise<void>
+export type SpeakFn = (
+  text: string,
+  comment: ScrapedComment,
+  emotion: Emotion
+) => Promise<void>
 
 export class Chatbot {
   private settings: ChatbotSettings = { ...DEFAULT_SETTINGS }
@@ -227,26 +300,26 @@ export class Chatbot {
               baseUrl: this.settings.llm.baseUrl,
               model: this.settings.llm.model,
               temperature: this.settings.llm.temperature,
-              // Cap generation to roughly the spoken budget so gemma stops
-              // early instead of writing text that is then truncated.
-              maxTokens: Math.max(48, Math.ceil(this.settings.maxReplyChars / 3))
+              // JSON + emotion tag make the output ~2x the spoken text, so give
+              // gemma a little more headroom than a plain one-sentence answer.
+              maxTokens: Math.max(80, Math.ceil(this.settings.maxReplyChars / 2))
             },
             this.buildMessages(comment)
           )
-          const reply = sanitizeForSpeech(res.text, this.settings.maxReplyChars)
-          if (!reply) {
+          const { reply, tts, emotion } = parseBotReply(res.text, this.settings.maxReplyChars)
+          if (!tts) {
             this.emit({ kind: 'skipped', comment, reason: 'empty reply' })
             continue
           }
-          this.emit({ kind: 'reply', comment, reply, ms: res.ms })
+          this.emit({ kind: 'reply', comment, reply, tts, emotion, ms: res.ms })
 
           this.history.push({ role: 'user', content: `${comment.author}: ${comment.text}` })
           this.history.push({ role: 'assistant', content: reply })
           this.history = this.history.slice(-this.settings.historyTurns * 2)
           this.lastReplyAt.set(comment.author.toLowerCase(), Date.now())
 
-          this.emit({ kind: 'speaking', comment, reply })
-          await this.speak(reply, comment)
+          this.emit({ kind: 'speaking', comment, reply, tts, emotion })
+          await this.speak(tts, comment, emotion)
           this.emit({ kind: 'done', comment })
         } catch (err) {
           this.emit({

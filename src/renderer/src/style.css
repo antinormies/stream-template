@@ -508,6 +508,19 @@ textarea:focus {
   font-size: 12px;
 }
 
+.btn-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-grid button {
+  flex: 1 1 auto;
+  min-width: 58px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
 button.secondary.active {
   border-color: var(--accent);
   color: var(--accent);

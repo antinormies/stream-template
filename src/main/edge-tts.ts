@@ -1,5 +1,6 @@
 import { Communicate, NoAudioReceived, WebSocketError } from 'edge-tts-universal'
 import { MPEGDecoder } from 'mpg123-decoder'
+import type { Emotion } from '../shared/chat'
 
 /**
  * Edge TTS client (Microsoft's free unlimited neural voices over the WebSocket
@@ -26,7 +27,24 @@ export interface EdgeSynthesizeResult {
 export interface EdgeSynthesizeOptions {
   speed?: number
   voice?: string
+  /** Drives prosody (rate/pitch/volume) so the delivery matches the emotion. */
+  emotion?: Emotion
   onStatus?: (message: string) => void
+}
+
+/**
+ * Emotion -> SSML prosody. Works on every Edge voice (unlike `express-as`
+ * styles, which Indonesian voices lack), so the delivery matches the avatar's
+ * expression without needing per-voice style support.
+ */
+const EMOTION_PROSODY: Record<Emotion, { rate?: string; pitch?: string; volume?: string }> = {
+  neutral: {},
+  happy: { rate: '+8%', pitch: '+5Hz', volume: '+0%' },
+  excited: { rate: '+18%', pitch: '+10Hz', volume: '+5%' },
+  sad: { rate: '-15%', pitch: '-8Hz', volume: '-5%' },
+  angry: { rate: '+12%', pitch: '-6Hz', volume: '+12%' },
+  surprised: { rate: '+8%', pitch: '+15Hz', volume: '+5%' },
+  laughing: { rate: '+12%', pitch: '+9Hz', volume: '+0%' }
 }
 
 /** Indonesian female/male defaults — the stream language by default. */
@@ -58,7 +76,8 @@ export class EdgeTts {
     onStatus('Sending to Edge TTS\u2026')
     const communicate = new Communicate(text, {
       voice,
-      connectionTimeout: CONNECT_TIMEOUT_MS
+      connectionTimeout: CONNECT_TIMEOUT_MS,
+      ...(EMOTION_PROSODY[opts.emotion ?? 'neutral'] ?? {})
     })
 
     const parts: Buffer[] = []

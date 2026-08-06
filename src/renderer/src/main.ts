@@ -9,9 +9,10 @@ import {
   Chatbot,
   DEFAULT_PERSONA,
   SPEECH_GUARDRAILS,
-  sanitizeForSpeech,
+  parseBotReply,
   type ChatbotEvent
 } from './chatbot'
+import type { Emotion } from '@shared/chat'
 import { restoreSettings, bindSettingsPersistence, saveSetting, getSetting } from './settings'
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -29,7 +30,6 @@ const viewHandle = $<HTMLElement>('view-handle')
 const avatarLayer = $<HTMLElement>('avatar-layer')
 const avatarCanvas = $<HTMLCanvasElement>('avatar-canvas')
 const avatarHandle = $<HTMLElement>('avatar-handle')
-const btnDemoSpeech = $<HTMLButtonElement>('btn-demo-speech')
 const ttsText = $<HTMLTextAreaElement>('tts-text')
 const btnTtsSpeak = $<HTMLButtonElement>('btn-tts-speak')
 const btnTtsStop = $<HTMLButtonElement>('btn-tts-stop')
@@ -168,6 +168,14 @@ let lastFpsSample = performance.now()
 // ---------- avatar ----------
 let avatar: AvatarHandle | null = null
 
+/** Applies an emotion to the avatar and highlights its preview button. */
+function setAvatarExpression(emotion: Emotion): void {
+  avatar?.setExpression(emotion)
+  document.querySelectorAll<HTMLElement>('[data-avatar-emotion]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.avatarEmotion === emotion)
+  })
+}
+
 async function initAvatar(): Promise<void> {
   const statAvatar = $('stat-avatar')
   statAvatar.textContent = 'loading\u2026'
@@ -248,7 +256,6 @@ async function playTts(audio: TtsAudio): Promise<void> {
 async function speakText(text: string): Promise<void> {
   if (!text.trim()) return
   btnTtsSpeak.disabled = true
-  btnDemoSpeech.disabled = true
   try {
     await speakAndWait(text)
   } catch (err) {
@@ -256,19 +263,19 @@ async function speakText(text: string): Promise<void> {
     statTtsStatus.textContent = 'error'
   } finally {
     btnTtsSpeak.disabled = false
-    btnDemoSpeech.disabled = false
   }
 }
 
 // ---------- live chat -> LLM -> speech ----------
 
 /** Speaks a piece of text and resolves when the audio has finished. */
-async function speakAndWait(text: string): Promise<void> {
+async function speakAndWait(text: string, emotion: Emotion = 'neutral'): Promise<void> {
   const audio = await tts.speak(text, {
     speed: Number(rngTtsSpeed.value) / 100,
     nfeSteps: Number(rngTtsSteps.value),
     engine: selTtsEngine.value as 'online' | 'local',
     voice: selEdgeVoice.value,
+    emotion,
     onStatus: (m) => {
       statTtsStatus.textContent = m
     }
@@ -300,8 +307,8 @@ async function initTtsEngine(): Promise<void> {
   }
 }
 
-const chatbot = new Chatbot(async (reply) => {
-  await speakAndWait(reply)
+const chatbot = new Chatbot(async (text, _comment, emotion) => {
+  await speakAndWait(text, emotion)
 })
 
 function scrapeConfig(): {
@@ -439,13 +446,19 @@ function onChatbotEvent(event: ChatbotEvent): void {
       break
     case 'reply':
       statChatLlm.textContent = `replied in ${(event.ms / 1000).toFixed(1)} s`
-      feedNote(event.comment, `\u21B3 ${event.reply}`, 'answered')
+      feedNote(
+        event.comment,
+        `\u21B3 [${event.emotion}] ${event.reply}`,
+        'answered'
+      )
       break
     case 'speaking':
       statChatLlm.textContent = 'speaking\u2026'
+      setAvatarExpression(event.emotion)
       break
     case 'done':
       statChatLlm.textContent = 'idle'
+      setAvatarExpression('neutral')
       break
     case 'error':
       statChatLlm.textContent = 'error'
@@ -482,10 +495,14 @@ async function testLlm(): Promise<void> {
       { role: 'system', content: `${cfg.persona}\n\n${SPEECH_GUARDRAILS}` },
       { role: 'user', content: `${comment.author} menulis di live chat: "${comment.text}"` }
     ])
-    const reply = sanitizeForSpeech(res.text, cfg.maxReplyChars)
-    feedNote(comment, `\u21B3 ${reply || '(empty reply)'}`, reply ? 'answered' : 'failed')
+    const { reply, tts, emotion } = parseBotReply(res.text, cfg.maxReplyChars)
+    feedNote(comment, `\u21B3 [${emotion}] ${reply || '(empty reply)'}`, reply ? 'answered' : 'failed')
     statChatLlm.textContent = `replied in ${(res.ms / 1000).toFixed(1)} s`
-    if (reply) await speakAndWait(reply)
+    if (tts) {
+      setAvatarExpression(emotion)
+      await speakAndWait(tts, emotion)
+      setAvatarExpression('neutral')
+    }
     statChatLlm.textContent = 'idle'
   } catch (err) {
     statChatLlm.textContent = 'error'
@@ -719,7 +736,21 @@ window.addEventListener('keydown', (e) => {
 })
 
 btnPickBg.addEventListener('click', () => void pickBackground())
-btnDemoSpeech.addEventListener('click', () => void speakText(ttsText.value || 'Halo, saya adalah asisten virtual Anda.'))
+// Avatar preview: motions + expressions.
+document.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement | null
+  if (!avatar) return
+  const motionBtn = target?.closest<HTMLElement>('[data-avatar-motion]')
+  if (motionBtn) {
+    const group = motionBtn.dataset.avatarMotion
+    if (group) avatar.playMotion(group, 3)
+    return
+  }
+  const emotionBtn = target?.closest<HTMLElement>('[data-avatar-emotion]')
+  if (emotionBtn?.dataset.avatarEmotion) {
+    setAvatarExpression(emotionBtn.dataset.avatarEmotion as Emotion)
+  }
+})
 btnTtsSpeak.addEventListener('click', () => void speakText(ttsText.value))
 btnTtsStop.addEventListener('click', () => {
   stopTts()

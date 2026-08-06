@@ -12,12 +12,15 @@ import { CubismMotion } from '@framework/motion/cubismmotion'
 import { CubismPhysics } from '@framework/physics/cubismphysics'
 import { CubismMatrix44 } from '@framework/math/cubismmatrix44'
 import { CubismWebGLOffscreenManager } from '@framework/rendering/cubismoffscreenmanager'
+import type { Emotion } from '@shared/chat'
 
 export interface AvatarHandle {
   /** Sets the lip-sync parameters, 0 (closed) .. 1 (open). */
   setMouth(v: number): void
   /** Plays a named motion group (Idle, Tap, Flick, ...). */
   playMotion(group: string, priority?: number): void
+  /** Sets the facial expression driven by the reply's `[emotion]` tag. */
+  setExpression(emotion: Emotion): void
   /** Resizes the renderer to the current container size. */
   resize(): void
   destroy(): void
@@ -35,6 +38,66 @@ const PriorityIdle = 1
 const PriorityForce = 3
 
 /**
+ * Emotion -> face parameter deltas. Applied every frame at partial weight so
+ * the emotion reads through the idle motion instead of being overridden by it.
+ * Parameter ranges follow Hiyori's cdi3 (smile/cheek/eyes 0..1, brows/mouth
+ * -1..1).
+ */
+const EXPRESSIONS: Record<Emotion, Record<string, number>> = {
+  neutral: {},
+  happy: {
+    ParamEyeLSmile: 0.9,
+    ParamEyeRSmile: 0.9,
+    ParamMouthForm: 0.6,
+    ParamCheek: 0.6,
+    ParamEyeLOpen: 0.7,
+    ParamEyeROpen: 0.7
+  },
+  excited: {
+    ParamEyeLOpen: 1,
+    ParamEyeROpen: 1,
+    ParamEyeLSmile: 0.8,
+    ParamEyeRSmile: 0.8,
+    ParamMouthForm: 0.4,
+    ParamMouthOpenY: 0.4,
+    ParamCheek: 0.7
+  },
+  sad: {
+    ParamBrowLY: -0.6,
+    ParamBrowRY: -0.6,
+    ParamMouthForm: -0.5,
+    ParamEyeLOpen: 0.6,
+    ParamEyeROpen: 0.6
+  },
+  angry: {
+    ParamBrowLY: -0.4,
+    ParamBrowRY: -0.4,
+    ParamBrowLAngle: 0.6,
+    ParamBrowRAngle: 0.6,
+    ParamMouthForm: -0.5,
+    ParamEyeLOpen: 0.8,
+    ParamEyeROpen: 0.8
+  },
+  surprised: {
+    ParamEyeLOpen: 1,
+    ParamEyeROpen: 1,
+    ParamBrowLY: 1,
+    ParamBrowRY: 1,
+    ParamMouthForm: 0.8,
+    ParamMouthOpenY: 0.6
+  },
+  laughing: {
+    ParamEyeLSmile: 1,
+    ParamEyeRSmile: 1,
+    ParamMouthForm: 0.9,
+    ParamMouthOpenY: 0.4,
+    ParamCheek: 0.8,
+    ParamEyeLOpen: 0.4,
+    ParamEyeROpen: 0.4
+  }
+}
+
+/**
  * Live2D (Cubism SDK for Web) model driven through the official
  * CubismWebFramework. Renders itself into a WebGL canvas; exposes
  * mouth/parameter control for lip-sync and motion playback.
@@ -50,6 +113,7 @@ class AvatarModel extends CubismUserModel {
   private ready = false
   private canvasW = 1
   private canvasH = 1
+  private expression: Emotion = 'neutral'
 
   private _idParamAngleX: CubismIdHandle
   private _idParamAngleY: CubismIdHandle
@@ -139,7 +203,9 @@ class AvatarModel extends CubismUserModel {
       this.getRenderer().bindTexture(i, tex)
     }
 
-    await this.preloadGroup('Idle')
+    for (let i = 0; i < this.setting.getMotionGroupCount(); i++) {
+      await this.preloadGroup(this.setting.getMotionGroupName(i))
+    }
     this.ready = true
   }
 
@@ -193,6 +259,10 @@ class AvatarModel extends CubismUserModel {
     }
   }
 
+  setExpression(emotion: Emotion): void {
+    this.expression = emotion
+  }
+
   resize(width: number, height: number): void {
     this.canvasW = Math.max(width, 1)
     this.canvasH = Math.max(height, 1)
@@ -221,6 +291,15 @@ class AvatarModel extends CubismUserModel {
     if (this._breath) this._breath.updateParameters(this._model, deltaSeconds)
     if (this._physics) this._physics.evaluate(this._model, deltaSeconds)
     if (this._pose) this._pose.updateParameters(this._model, deltaSeconds)
+    // Blend the emotion into the face so the idle motion cannot overwrite it.
+    const face = EXPRESSIONS[this.expression] ?? {}
+    for (const [paramId, value] of Object.entries(face)) {
+      this._model.setParameterValueById(
+        CubismFramework.getIdManager().getId(paramId),
+        value,
+        0.6
+      )
+    }
     this._model.update()
 
     const gl = this.gl
@@ -310,6 +389,7 @@ export async function createAvatar(
     setMouth: (v: number) => model.setMouthOpen(v),
     playMotion: (group: string, priority?: number) =>
       model.startMotionGroup(group, priority ?? PriorityIdle),
+    setExpression: (emotion: Emotion) => model.setExpression(emotion),
     resize: () => applySize(),
     destroy() {
       observer.disconnect()

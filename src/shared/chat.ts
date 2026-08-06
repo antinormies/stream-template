@@ -69,3 +69,19 @@ export interface TikTokLiveStatus {
   viewers?: number
   error?: string
 }
+
+/**
+ * Emotion tags the LLM puts at the start of the spoken reply. Drives the
+ * avatar's facial expression and Edge TTS prosody (rate/pitch/volume).
+ */
+export const EMOTIONS = [
+  'happy',
+  'excited',
+  'sad',
+  'angry',
+  'surprised',
+  'laughing',
+  'neutral'
+] as const
+
+export type Emotion = (typeof EMOTIONS)[number]

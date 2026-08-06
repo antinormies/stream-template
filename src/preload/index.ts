@@ -28,6 +28,7 @@ export interface StreamTemplateApi {
       refText?: string
       engine?: 'online' | 'local'
       voice?: string
+      emotion?: string
     }
   ) => Promise<{ samples: ArrayBuffer; sampleRate: number }>
   ttsInfo: () => Promise<{ onlineAvailable: boolean }>
