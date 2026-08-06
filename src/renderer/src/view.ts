@@ -80,7 +80,7 @@ export class PreviewTransform {
 
   private startDrag(e: PointerEvent): void {
     if (this.resizing) return
-    if ((e.target as HTMLElement).closest('#view-handle')) return
+    if (this.handle.contains(e.target as Node)) return
     this.dragging = true
     this.view.classList.add('dragging')
     try {

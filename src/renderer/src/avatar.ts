@@ -1,0 +1,348 @@
+import { CubismFramework, LogLevel, Option } from '@framework/live2dcubismframework'
+import { CubismDefaultParameterId } from '@framework/cubismdefaultparameterid'
+import { CubismModelSettingJson } from '@framework/cubismmodelsettingjson'
+import { CubismBreath, BreathParameterData } from '@framework/effect/cubismbreath'
+import { CubismEyeBlink } from '@framework/effect/cubismeyeblink'
+import { CubismPose } from '@framework/effect/cubismpose'
+import { CubismIdHandle } from '@framework/id/cubismid'
+import { ICubismModelSetting } from '@framework/icubismmodelsetting'
+import { CubismUserModel } from '@framework/model/cubismusermodel'
+import { CubismMotionManager } from '@framework/motion/cubismmotionmanager'
+import { CubismMotion } from '@framework/motion/cubismmotion'
+import { CubismPhysics } from '@framework/physics/cubismphysics'
+import { CubismMatrix44 } from '@framework/math/cubismmatrix44'
+import { CubismWebGLOffscreenManager } from '@framework/rendering/cubismoffscreenmanager'
+
+export interface AvatarHandle {
+  /** Sets the lip-sync parameters, 0 (closed) .. 1 (open). */
+  setMouth(v: number): void
+  /** Plays a named motion group (Idle, Tap, Flick, ...). */
+  playMotion(group: string, priority?: number): void
+  /** Resizes the renderer to the current container size. */
+  resize(): void
+  destroy(): void
+}
+
+export interface AvatarOptions {
+  /** Path to the model3.json (served via app://). */
+  url: string
+}
+
+const MODEL_URL = 'app://resources/live2d/hiyori_pro/hiyori_pro_t11.model3.json'
+const SHADER_PATH = 'app://resources/cubism/shaders/'
+
+const PriorityIdle = 1
+const PriorityForce = 3
+
+/**
+ * Live2D (Cubism SDK for Web) model driven through the official
+ * CubismWebFramework. Renders itself into a WebGL canvas; exposes
+ * mouth/parameter control for lip-sync and motion playback.
+ */
+class AvatarModel extends CubismUserModel {
+  private gl: WebGL2RenderingContext
+  private setting: ICubismModelSetting | null = null
+  private homeDir = ''
+  private lipSyncIds: CubismIdHandle[] = []
+  private eyeBlinkIds: CubismIdHandle[] = []
+  private motions = new Map<string, CubismMotion>()
+  private textures: WebGLTexture[] = []
+  private ready = false
+  private canvasW = 1
+  private canvasH = 1
+
+  private _idParamAngleX: CubismIdHandle
+  private _idParamAngleY: CubismIdHandle
+  private _idParamAngleZ: CubismIdHandle
+  private _idParamBodyAngleX: CubismIdHandle
+
+  constructor(gl: WebGL2RenderingContext, width: number, height: number) {
+    super()
+    this.gl = gl
+    this.canvasW = width
+    this.canvasH = height
+    this._idParamAngleX = CubismFramework.getIdManager().getId(CubismDefaultParameterId.ParamAngleX)
+    this._idParamAngleY = CubismFramework.getIdManager().getId(CubismDefaultParameterId.ParamAngleY)
+    this._idParamAngleZ = CubismFramework.getIdManager().getId(CubismDefaultParameterId.ParamAngleZ)
+    this._idParamBodyAngleX = CubismFramework.getIdManager().getId(CubismDefaultParameterId.ParamBodyAngleX)
+  }
+
+  get isReady(): boolean {
+    return this.ready
+  }
+
+  async load(dir: string, file: string): Promise<void> {
+    this.homeDir = dir
+    const settingBuf = await (await fetch(dir + file)).arrayBuffer()
+    console.info('[avatar] model3.json', dir + file, settingBuf.byteLength)
+    this.setting = new CubismModelSettingJson(settingBuf, settingBuf.byteLength)
+
+    const mocName = this.setting.getModelFileName()
+    const mocUrl = dir + mocName
+    const mocResp = await fetch(mocUrl)
+    const mocBuf = await mocResp.arrayBuffer()
+    console.info('[avatar] moc3', mocUrl, mocResp.status, mocBuf.byteLength)
+    this.loadModel(mocBuf)
+    if (!this._model) throw new Error('failed to create model from moc3')
+
+    this._motionManager = new CubismMotionManager()
+
+    const physicsFile = this.setting.getPhysicsFileName()
+    if (physicsFile) {
+      const buf = await (await fetch(dir + physicsFile)).arrayBuffer()
+      this._physics = CubismPhysics.create(buf, buf.byteLength)
+    }
+
+    const poseFile = this.setting.getPoseFileName()
+    if (poseFile) {
+      const buf = await (await fetch(dir + poseFile)).arrayBuffer()
+      this._pose = CubismPose.create(buf, buf.byteLength)
+    }
+
+    if (this.setting.getEyeBlinkParameterCount() > 0) {
+      this._eyeBlink = CubismEyeBlink.create(this.setting)
+    }
+
+    for (let i = 0; i < this.setting.getLipSyncParameterCount(); i++) {
+      this.lipSyncIds.push(this.setting.getLipSyncParameterId(i))
+    }
+
+    this._breath = CubismBreath.create()
+    this._breath.setParameters([
+      new BreathParameterData(this._idParamAngleX, 0.0, 15.0, 6.5345, 0.5),
+      new BreathParameterData(this._idParamAngleY, 0.0, 8.0, 3.5345, 0.5),
+      new BreathParameterData(this._idParamAngleZ, 0.0, 10.0, 5.5345, 0.5),
+      new BreathParameterData(this._idParamBodyAngleX, 0.0, 4.0, 15.5345, 0.5),
+      new BreathParameterData(
+        CubismFramework.getIdManager().getId(CubismDefaultParameterId.ParamBreath),
+        0.5,
+        0.5,
+        3.2345,
+        1
+      )
+    ])
+
+    const layout = new Map<string, number>()
+    this.setting.getLayoutMap(layout)
+    this._modelMatrix.setupFromLayout(layout)
+
+    this.createRenderer(this.canvasW, this.canvasH)
+    this.getRenderer().startUp(this.gl)
+    this.getRenderer().setIsPremultipliedAlpha(true)
+    await this.getRenderer().loadShaders(SHADER_PATH)
+
+    const texCount = this.setting.getTextureCount()
+    for (let i = 0; i < texCount; i++) {
+      const url = dir + this.setting.getTextureFileName(i)
+      const tex = await loadTexture(this.gl, url)
+      this.textures.push(tex)
+      this.getRenderer().bindTexture(i, tex)
+    }
+
+    await this.preloadGroup('Idle')
+    this.ready = true
+  }
+
+  async preloadGroup(group: string): Promise<void> {
+    if (!this.setting) return
+    const count = this.setting.getMotionCount(group)
+    for (let i = 0; i < count; i++) {
+      const name = `${group}_${i}`
+      const fname = this.setting.getMotionFileName(group, i)
+      const buf = await (await fetch(this.homeDir + fname)).arrayBuffer()
+      const motion = this.loadMotion(
+        buf,
+        buf.byteLength,
+        name,
+        undefined,
+        undefined,
+        this.setting,
+        group,
+        i
+      )
+      if (motion) {
+        motion.setEffectIds(this.eyeBlinkIds, this.lipSyncIds)
+        this.motions.set(name, motion)
+      }
+    }
+  }
+
+  startIdle(): void {
+    this.startMotionGroup('Idle', PriorityIdle)
+  }
+
+  startMotionGroup(group: string, priority: number): void {
+    if (!this.setting) return
+    if (this.setting.getMotionCount(group) === 0) return
+    if (priority >= PriorityForce) {
+      this._motionManager.setReservePriority(priority)
+    } else if (!this._motionManager.reserveMotion(priority)) {
+      return
+    }
+    const no = Math.floor(Math.random() * this.setting.getMotionCount(group))
+    const name = `${group}_${no}`
+    const motion = this.motions.get(name)
+    if (motion) this._motionManager.startMotionPriority(motion, false, priority)
+  }
+
+  setMouthOpen(v: number): void {
+    if (!this._model) return
+    const value = clamp01(v)
+    for (const id of this.lipSyncIds) {
+      this._model.setParameterValueById(id, value)
+    }
+  }
+
+  resize(width: number, height: number): void {
+    this.canvasW = Math.max(width, 1)
+    this.canvasH = Math.max(height, 1)
+    this.deleteRenderer()
+    this.createRenderer(this.canvasW, this.canvasH)
+    this.getRenderer().startUp(this.gl)
+    this.getRenderer().setIsPremultipliedAlpha(true)
+    this.getRenderer().loadShaders(SHADER_PATH)
+    for (let i = 0; i < this.textures.length; i++) {
+      this.getRenderer().bindTexture(i, this.textures[i])
+    }
+  }
+
+  updateAndDraw(deltaSeconds: number): void {
+    if (!this.ready || !this._model || !this._motionManager) return
+
+    this._model.loadParameters()
+    if (this._motionManager.isFinished()) {
+      this.startIdle()
+    } else {
+      this._motionManager.updateMotion(this._model, deltaSeconds)
+    }
+    this._model.saveParameters()
+
+    if (this._eyeBlink) this._eyeBlink.updateParameters(this._model, deltaSeconds)
+    if (this._breath) this._breath.updateParameters(this._model, deltaSeconds)
+    if (this._physics) this._physics.evaluate(this._model, deltaSeconds)
+    if (this._pose) this._pose.updateParameters(this._model, deltaSeconds)
+    this._model.update()
+
+    const gl = this.gl
+    CubismWebGLOffscreenManager.getInstance().beginFrameProcess(gl)
+
+    const projection = new CubismMatrix44()
+    if (this._model.getCanvasWidth() > 1.0 && this.canvasW < this.canvasH) {
+      this.getModelMatrix().setWidth(2.0)
+      projection.scale(1.0, this.canvasW / this.canvasH)
+    } else {
+      projection.scale(this.canvasH / this.canvasW, 1.0)
+    }
+    projection.multiplyByMatrix(this.getModelMatrix())
+
+    this.getRenderer().setMvpMatrix(projection)
+    this.getRenderer().setRenderState(
+      null as unknown as WebGLFramebuffer,
+      [0, 0, this.canvasW, this.canvasH]
+    )
+    this.getRenderer().drawModel()
+
+    CubismWebGLOffscreenManager.getInstance().endFrameProcess(gl)
+    CubismWebGLOffscreenManager.getInstance().releaseStaleRenderTextures(gl)
+  }
+}
+
+/**
+ * Boots a WebGL canvas rendering the Hiyori Live2D model via the official
+ * Cubism SDK for Web. Idle animation starts immediately; the avatar keeps
+ * animating on its own requestAnimationFrame loop.
+ */
+export async function createAvatar(
+  container: HTMLElement,
+  canvas: HTMLCanvasElement,
+  opts: AvatarOptions = { url: MODEL_URL }
+): Promise<AvatarHandle> {
+  CubismFramework.startUp(frameworkOption())
+  CubismFramework.initialize()
+
+  const gl = canvas.getContext('webgl2', {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: true,
+    preserveDrawingBuffer: true
+  })
+  if (!gl) throw new Error('webgl2 context unavailable')
+
+  const size = () => ({
+    w: Math.max(container.clientWidth, 1),
+    h: Math.max(container.clientHeight, 1)
+  })
+  const applySize = () => {
+    const { w, h } = size()
+    canvas.width = w
+    canvas.height = h
+    model.resize(w, h)
+  }
+
+  const dir = opts.url.slice(0, opts.url.lastIndexOf('/') + 1)
+  const file = opts.url.slice(opts.url.lastIndexOf('/') + 1)
+
+  const model = new AvatarModel(gl, size().w, size().h)
+  await model.load(dir, file)
+  model.startIdle()
+
+  applySize()
+  const observer = new ResizeObserver(() => applySize())
+  observer.observe(container)
+
+  let last = performance.now()
+  let raf = 0
+  const tick = () => {
+    const now = performance.now()
+    const dt = Math.min((now - last) / 1000, 0.05)
+    last = now
+    model.updateAndDraw(dt)
+    raf = requestAnimationFrame(tick)
+  }
+  raf = requestAnimationFrame(tick)
+
+  return {
+    setMouth: (v: number) => model.setMouthOpen(v),
+    playMotion: (group: string, priority?: number) =>
+      model.startMotionGroup(group, priority ?? PriorityIdle),
+    resize: () => applySize(),
+    destroy() {
+      observer.disconnect()
+      cancelAnimationFrame(raf)
+      model.release()
+    }
+  }
+}
+
+function frameworkOption(): Option {
+  const opt = new Option()
+  opt.loggingLevel = LogLevel.LogLevel_Error
+  return opt
+}
+
+function loadTexture(gl: WebGL2RenderingContext, url: string): Promise<WebGLTexture> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      const tex = gl.createTexture()
+      if (!tex) return reject(new Error('texture alloc failed'))
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.bindTexture(gl.TEXTURE_2D, null)
+      resolve(tex)
+    }
+    img.onerror = () => reject(new Error(`texture load failed: ${url}`))
+    img.src = url
+  })
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}

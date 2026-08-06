@@ -8,6 +8,7 @@
       content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: blob:; connect-src 'self' app: http://localhost:* ws://localhost:*; worker-src 'self' blob:; font-src 'self' data:"
     />
     <title>Stream Template</title>
+    <script src="app://resources/vendor/live2dcubismcore.min.js"></script>
   </head>
   <body>
     <div id="app">
@@ -22,6 +23,10 @@
 
       <main id="stage">
         <canvas id="bg-layer"></canvas>
+        <div id="avatar-layer">
+          <canvas id="avatar-canvas"></canvas>
+          <div id="avatar-handle" title="Resize"></div>
+        </div>
         <div id="view">
           <canvas id="output"></canvas>
           <div id="view-handle" title="Resize"></div>
@@ -79,12 +84,19 @@
           <input type="range" id="rng-threshold" min="20" max="60" value="40" />
         </div>
 
+        <h2>Avatar</h2>
+        <div class="control">
+          <label for="btn-demo-speech">Lip-sync test</label>
+          <button id="btn-demo-speech" class="secondary">Demo speech</button>
+        </div>
+
         <h2>Preview</h2>
         <p id="hint" class="hint">Drag to move &#183; corner handle to scale &#183; double-click to fit</p>
 
         <h2>Stats</h2>
         <div id="stats" class="stats">
           <div>Model: <span id="stat-model">&#8212;</span></div>
+          <div>Avatar: <span id="stat-avatar">&#8212;</span></div>
           <div>FPS: <span id="stat-fps">&#8212;</span></div>
           <div>Inference: <span id="stat-infer">&#8212;</span></div>
           <div>Composite: <span id="stat-comp">&#8212;</span></div>

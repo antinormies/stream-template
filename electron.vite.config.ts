@@ -21,7 +21,8 @@ export default defineConfig({
     },
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src')
+        '@renderer': resolve('src/renderer/src'),
+        '@framework': resolve('vendor/cubism/src')
       }
     }
   }

@@ -3,6 +3,10 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "paths": {
+      "@renderer/*": ["./src/renderer/src/*"],
+      "@framework/*": ["./vendor/cubism/src/*"]
+    },
     "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
     "types": ["node"],
     "strict": true,
@@ -16,5 +20,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/renderer/src/**/*", "src/preload/*.d.ts"]
+  "include": ["src/renderer/src/**/*", "vendor/cubism/src/**/*", "src/preload/*.d.ts"]
 }

@@ -3,6 +3,7 @@ import { listCameras, startCamera } from './camera'
 import { createSegmenter, type SegmenterHandle, type SegmentMask } from './segmentation'
 import { Compositor, type EffectKind } from './compositor'
 import { PreviewTransform } from './view'
+import { createAvatar, type AvatarHandle } from './avatar'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -16,6 +17,10 @@ const placeholder = $('placeholder')
 const stage = $<HTMLElement>('stage')
 const view = $<HTMLElement>('view')
 const viewHandle = $<HTMLElement>('view-handle')
+const avatarLayer = $<HTMLElement>('avatar-layer')
+const avatarCanvas = $<HTMLCanvasElement>('avatar-canvas')
+const avatarHandle = $<HTMLElement>('avatar-handle')
+const btnDemoSpeech = $<HTMLButtonElement>('btn-demo-speech')
 const btnStart = $<HTMLButtonElement>('btn-start')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
 const selCamera = $<HTMLSelectElement>('sel-camera')
@@ -63,11 +68,47 @@ const compositor = new Compositor(output, bgLayer, stage, {
 })
 
 const preview = new PreviewTransform(stage, view, viewHandle)
+const avatarPreview = new PreviewTransform(stage, avatarLayer, avatarHandle)
 
 // ---------- stats ----------
 let frames = 0
 let fpsAccum = 0
 let lastFpsSample = performance.now()
+
+// ---------- avatar ----------
+let avatar: AvatarHandle | null = null
+
+async function initAvatar(): Promise<void> {
+  const statAvatar = $('stat-avatar')
+  statAvatar.textContent = 'loading\u2026'
+  try {
+    avatar = await createAvatar(avatarLayer, avatarCanvas)
+    avatarPreview.reset()
+    statAvatar.textContent = 'ready'
+    console.info('[stream] live2d avatar ready')
+  } catch (err) {
+    statAvatar.textContent = 'unavailable'
+    setError(`Live2D failed to load:\n${err instanceof Error ? err.stack ?? err.message : String(err)}`)
+  }
+}
+
+function demoSpeak(): void {
+  if (!avatar) return
+  const DUR = 3000
+  const t0 = performance.now()
+  const step = () => {
+    if (!avatar) return
+    const t = performance.now() - t0
+    if (t > DUR) {
+      avatar.setMouth(0)
+      return
+    }
+    const fade = 0.25 + 0.75 * Math.max(0, 1 - t / DUR)
+    avatar.setMouth(Math.abs(Math.sin(t / 90)) * fade)
+    requestAnimationFrame(step)
+  }
+  step()
+}
 
 // ---------- segmenter ----------
 async function initSegmenter(): Promise<void> {
@@ -272,6 +313,7 @@ btnStart.addEventListener('click', () => {
 })
 
 btnPickBg.addEventListener('click', () => void pickBackground())
+btnDemoSpeech.addEventListener('click', () => demoSpeak())
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
 })
@@ -297,5 +339,6 @@ $('btn-close').addEventListener('click', () => void window.api.closeWindow())
 
 // ---------- boot ----------
 void initSegmenter()
+void initAvatar()
 void populateCameras()
 void frameLoop()
