@@ -18,3 +18,5 @@ resources/tts/f5-id/ref_id.wav
 .kilo
 # tsc incremental build cache
 tsconfig.tsbuildinfo
+
+.env

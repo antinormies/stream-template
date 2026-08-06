@@ -5,13 +5,29 @@ export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
     build: {
-      outDir: 'out/main'
+      outDir: 'out/main',
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          'tts.worker': resolve('src/main/tts.worker.ts')
+        }
+      }
     }
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
     build: {
-      outDir: 'out/preload'
+      outDir: 'out/preload',
+      rollupOptions: {
+        input: {
+          // Main window bridge.
+          index: resolve('src/preload/index.ts'),
+          // Scraper injected into the docked chat WebContentsView; runs in the
+          // isolated world of a third-party page (Restream), so it must stay a
+          // separate bundle with no shared globals.
+          chatview: resolve('src/preload/chatview.ts')
+        }
+      }
     }
   },
   renderer: {
@@ -22,7 +38,8 @@ export default defineConfig({
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
-        '@framework': resolve('vendor/cubism/src')
+        '@framework': resolve('vendor/cubism/src'),
+        '@shared': resolve('src/shared')
       }
     },
     // Cross-origin isolation (COOP/COEP) is required so the renderer gets

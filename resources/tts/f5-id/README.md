@@ -10,11 +10,21 @@ binaries are fetched during setup (see steps below) and are git-ignored.
 |------|--------|-------|
 | `F5_Preprocess.onnx` | Exported via `DakeQQ/F5-TTS-ONNX` | 3-graph export of the Indo fine-tune |
 | `F5_Transformer.onnx` | same | int8-quantized recommended to cut RAM |
+| `F5_Transformer_webgpu.onnx` | `F5_Transformer.onnx` after cascade graph surgery | needed for WebGPU EP (see below) |
 | `F5_Decode.onnx`      | same | Vocos decoder |
 | `vocab.txt`           | from the fine-tune checkpoint | char -> id map (one token per line) |
 | `ref_id.wav`          | short 3–10 s, 24 kHz, mono, 16-bit | default reference voice |
 | `ref_id.txt`          | exact transcript of `ref_id.wav` | MUST match the audio |
 | `tts-manifest.json`   | (committed) | model geometry + voice list |
+
+## Why `F5_Transformer_webgpu.onnx` exists
+
+**No longer used.** TTS now runs on the CPU EP (`src/main/tts.worker.ts`): this
+machine's iGPU is also the display GPU, and a near-saturated WebGPU/Vulkan
+inference pass froze the desktop for the whole generation. CPU inference keeps
+the machine smooth. The `_webgpu` file is only needed if you re-enable the
+WebGPU EP (it rewrites the transformer's 23-way `Split` into a chain of ≤8-wide
+splits to fit WebGPU's 16 storage-buffers/shader limit). It can be deleted.
 
 ## How to produce them (one-time, Python + torch)
 

@@ -1,7 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  ChatViewStatus,
+  DockBounds,
+  PickedSelectors,
+  ScrapeConfig,
+  ScrapedComment
+} from '../shared/chat'
+import type { LlmConfig, LlmHealth, LlmMessage, LlmReply } from '../main/llm'
 
 export interface StreamTemplateApi {
-  platform: string
   versions: { electron: string; chrome: string; node: string }
   minimizeWindow: () => Promise<void>
   closeWindow: () => Promise<void>
@@ -14,10 +21,33 @@ export interface StreamTemplateApi {
     payload: { text: string; speed?: number; nfeSteps?: number; refWav?: string; refText?: string }
   ) => Promise<{ samples: ArrayBuffer; sampleRate: number }>
   onTtsStatus: (cb: (message: string) => void) => () => void
+  // ---- docked chat browser (Restream / TikTok live chat) ----
+  chatOpen: (url: string, bounds: DockBounds, config?: Partial<ScrapeConfig>) => Promise<boolean>
+  chatClose: () => Promise<void>
+  chatNavigate: (url: string) => Promise<void>
+  chatReload: () => Promise<void>
+  chatSetBounds: (bounds: DockBounds) => Promise<void>
+  chatSetVisible: (visible: boolean) => Promise<void>
+  chatSetConfig: (config: Partial<ScrapeConfig>) => Promise<void>
+  chatRescan: () => Promise<void>
+  chatPick: (active: boolean) => Promise<void>
+  chatDevTools: () => Promise<void>
+  onChatComment: (cb: (comment: ScrapedComment) => void) => () => void
+  onChatViewStatus: (cb: (status: ChatViewStatus) => void) => () => void
+  onChatPicked: (cb: (picked: PickedSelectors) => void) => () => void
+  // ---- local llama.cpp ----
+  llmChat: (config: LlmConfig, messages: LlmMessage[]) => Promise<LlmReply>
+  llmHealth: (baseUrl: string) => Promise<LlmHealth>
+  llmCancel: () => Promise<void>
+}
+
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
 }
 
 const api: StreamTemplateApi = {
-  platform: process.platform,
   versions: {
     electron: process.versions.electron,
     chrome: process.versions.chrome,
@@ -30,17 +60,25 @@ const api: StreamTemplateApi = {
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   setWindowBounds: (width, height, center = true) =>
     ipcRenderer.invoke('window:set-bounds', width, height, center),
-  onMaximizedChange: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized)
-    ipcRenderer.on('window:maximized-change', listener)
-    return () => ipcRenderer.removeListener('window:maximized-change', listener)
-  },
+  onMaximizedChange: (cb) => subscribe<boolean>('window:maximized-change', cb),
   ttsSpeak: (payload) => ipcRenderer.invoke('tts:speak', payload),
-  onTtsStatus: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, message: string) => cb(message)
-    ipcRenderer.on('tts:status', listener)
-    return () => ipcRenderer.removeListener('tts:status', listener)
-  }
+  onTtsStatus: (cb) => subscribe<string>('tts:status', cb),
+  chatOpen: (url, bounds, config) => ipcRenderer.invoke('chatview:open', { url, bounds, config }),
+  chatClose: () => ipcRenderer.invoke('chatview:close'),
+  chatNavigate: (url) => ipcRenderer.invoke('chatview:navigate', url),
+  chatReload: () => ipcRenderer.invoke('chatview:reload'),
+  chatSetBounds: (bounds) => ipcRenderer.invoke('chatview:set-bounds', bounds),
+  chatSetVisible: (visible) => ipcRenderer.invoke('chatview:set-visible', visible),
+  chatSetConfig: (config) => ipcRenderer.invoke('chatview:set-config', config),
+  chatRescan: () => ipcRenderer.invoke('chatview:rescan'),
+  chatPick: (active) => ipcRenderer.invoke('chatview:pick', active),
+  chatDevTools: () => ipcRenderer.invoke('chatview:devtools'),
+  onChatComment: (cb) => subscribe<ScrapedComment>('chat:comment', cb),
+  onChatViewStatus: (cb) => subscribe<ChatViewStatus>('chat:view-status', cb),
+  onChatPicked: (cb) => subscribe<PickedSelectors>('chat:picked', cb),
+  llmChat: (config, messages) => ipcRenderer.invoke('llm:chat', { config, messages }),
+  llmHealth: (baseUrl) => ipcRenderer.invoke('llm:health', baseUrl),
+  llmCancel: () => ipcRenderer.invoke('llm:cancel')
 }
 
 contextBridge.exposeInMainWorld('api', api)

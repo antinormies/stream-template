@@ -1,10 +1,16 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen, type Rectangle } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { TtsEngine } from './tts'
+import { ChatViewHost } from './chatview'
+import { llmChat, llmHealth, cancelLlm, type LlmConfig, type LlmMessage } from './llm'
+import type { ScrapeConfig } from '../shared/chat'
 
 let mainWindow: BrowserWindow | null = null
+
+/** Docked chat browser; created eagerly so window handlers can close it. */
+const chatView = new ChatViewHost()
 
 export function resourceRoot(): string {
   if (app.isPackaged) {
@@ -107,6 +113,18 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
 
+  // Camera + segmentation + Live2D + the docked chat page all share one iGPU;
+  // under memory pressure the renderer can be killed. Recover automatically
+  // instead of leaving a blank window (the chat view is a separate process and
+  // survives, so it must be re-attached to the reloaded UI).
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[stream] renderer gone: ${details.reason} (${details.exitCode})`)
+    chatView.close()
+    if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
+      mainWindow?.webContents.reload()
+    }
+  })
+
   mainWindow.on('maximize', () => mainWindow?.webContents.send('window:maximized-change', true))
   mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window:maximized-change', false))
 
@@ -125,6 +143,7 @@ function createWindow(): void {
   }
 
   mainWindow.on('closed', () => {
+    chatView.close()
     mainWindow = null
   })
 }
@@ -209,6 +228,48 @@ function extOf(path: string): string {
   return match ? match[1] : '.img'
 }
 
+// ---------- live chat: docked browser + local LLM ----------
+
+chatView.onComment((comment) => {
+  mainWindow?.webContents.send('chat:comment', comment)
+})
+chatView.onStatus((status) => {
+  mainWindow?.webContents.send('chat:view-status', status)
+})
+chatView.onPicked((picked) => {
+  mainWindow?.webContents.send('chat:picked', picked)
+})
+
+ipcMain.handle(
+  'chatview:open',
+  (event, payload: { url: string; bounds: Rectangle; config?: Partial<ScrapeConfig> }): boolean => {
+    const win = winOf(event)
+    if (!win) return false
+    if (payload.config) chatView.setConfig(payload.config)
+    chatView.open(win, payload.url, payload.bounds)
+    return true
+  }
+)
+ipcMain.handle('chatview:close', () => chatView.close())
+ipcMain.handle('chatview:navigate', (_e, url: string) => chatView.navigate(url))
+ipcMain.handle('chatview:reload', () => chatView.reload())
+ipcMain.handle('chatview:set-bounds', (_e, bounds: Rectangle) => chatView.setBounds(bounds))
+ipcMain.handle('chatview:set-visible', (_e, visible: boolean) => chatView.setVisible(visible))
+ipcMain.handle('chatview:set-config', (_e, config: Partial<ScrapeConfig>) => chatView.setConfig(config))
+ipcMain.handle('chatview:rescan', () => chatView.rescan())
+ipcMain.handle('chatview:pick', (_e, active: boolean) =>
+  active ? chatView.startPick() : chatView.stopPick()
+)
+ipcMain.handle('chatview:devtools', () => chatView.toggleDevTools())
+
+ipcMain.handle(
+  'llm:chat',
+  async (_e, payload: { config: LlmConfig; messages: LlmMessage[] }) =>
+    llmChat(payload.config, payload.messages)
+)
+ipcMain.handle('llm:health', (_e, baseUrl: string) => llmHealth(baseUrl))
+ipcMain.handle('llm:cancel', () => cancelLlm())
+
 registerAppProtocol()
 
 app.whenReady().then(() => {
@@ -221,5 +282,5 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  app.quit()
 })

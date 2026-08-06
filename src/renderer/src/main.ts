@@ -5,7 +5,14 @@ import { Compositor, type EffectKind, type FilterKind } from './compositor'
 import { PreviewTransform } from './view'
 import { createAvatar, type AvatarHandle } from './avatar'
 import { tts, type TtsAudio } from './tts'
-import { restoreSettings, bindSettingsPersistence } from './settings'
+import {
+  Chatbot,
+  DEFAULT_PERSONA,
+  SPEECH_GUARDRAILS,
+  sanitizeForSpeech,
+  type ChatbotEvent
+} from './chatbot'
+import { restoreSettings, bindSettingsPersistence, saveSetting, getSetting } from './settings'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -28,7 +35,39 @@ const btnTtsSpeak = $<HTMLButtonElement>('btn-tts-speak')
 const btnTtsStop = $<HTMLButtonElement>('btn-tts-stop')
 const rngTtsSpeed = $<HTMLInputElement>('rng-tts-speed')
 const ttsSpeedVal = $<HTMLSpanElement>('tts-speed-val')
+const rngTtsSteps = $<HTMLInputElement>('rng-tts-steps')
+const ttsStepsVal = $<HTMLSpanElement>('tts-steps-val')
 const statTtsStatus = $<HTMLSpanElement>('stat-tts-status')
+const chatDock = $<HTMLElement>('chat-dock')
+const chatUrl = $<HTMLInputElement>('chat-url')
+const btnChatOpen = $<HTMLButtonElement>('btn-chat-open')
+const btnChatClose = $<HTMLButtonElement>('btn-chat-close')
+const btnChatReload = $<HTMLButtonElement>('btn-chat-reload')
+const btnChatPick = $<HTMLButtonElement>('btn-chat-pick')
+const btnChatDevtools = $<HTMLButtonElement>('btn-chat-devtools')
+const btnChatStop = $<HTMLButtonElement>('btn-chat-stop')
+const btnLlmTest = $<HTMLButtonElement>('btn-llm-test')
+const chkChatAuto = $<HTMLInputElement>('chk-chat-auto')
+const chatPersona = $<HTMLTextAreaElement>('chat-persona')
+const chatIgnore = $<HTMLInputElement>('chat-ignore')
+const llmUrl = $<HTMLInputElement>('llm-url')
+const llmModel = $<HTMLInputElement>('llm-model')
+const rngLlmTemp = $<HTMLInputElement>('rng-llm-temp')
+const llmTempVal = $<HTMLSpanElement>('llm-temp-val')
+const rngReplyChars = $<HTMLInputElement>('rng-reply-chars')
+const replyCharsVal = $<HTMLSpanElement>('reply-chars-val')
+const rngCooldown = $<HTMLInputElement>('rng-cooldown')
+const cooldownVal = $<HTMLSpanElement>('cooldown-val')
+const rngMaxAge = $<HTMLInputElement>('rng-max-age')
+const maxAgeVal = $<HTMLSpanElement>('max-age-val')
+const selMessage = $<HTMLInputElement>('sel-message')
+const selAuthor = $<HTMLInputElement>('sel-author')
+const selText = $<HTMLInputElement>('sel-text')
+const chkAutoDetect = $<HTMLInputElement>('chk-auto-detect')
+const btnSelApply = $<HTMLButtonElement>('btn-sel-apply')
+const chatFeed = $<HTMLElement>('chat-feed')
+const statChatView = $<HTMLSpanElement>('stat-chat-view')
+const statChatLlm = $<HTMLSpanElement>('stat-chat-llm')
 const btnStart = $<HTMLButtonElement>('btn-start')
 const btnStreaming = $<HTMLButtonElement>('btn-streaming')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
@@ -95,6 +134,9 @@ async function toggleStreaming(): Promise<void> {
     editorBounds = { width: window.innerWidth, height: window.innerHeight }
     streaming = true
     document.body.classList.add('streaming')
+    // The chat browser is a native view: CSS cannot hide it, and it would be
+    // captured by OBS along with the stage.
+    void window.api.chatSetVisible(false)
     const [rw, rh] = selResolution.value.split('x').map(Number)
     const W = video.videoWidth || rw
     const H = video.videoHeight || rh
@@ -103,6 +145,11 @@ async function toggleStreaming(): Promise<void> {
     streaming = false
     document.body.classList.remove('streaming')
     await window.api.setWindowBounds(editorBounds.width, editorBounds.height, false)
+    if (chatOpen) {
+      await new Promise((r) => requestAnimationFrame(r))
+      await window.api.chatSetBounds(dockBounds())
+      void window.api.chatSetVisible(true)
+    }
   }
   btnStreaming.textContent = streaming ? 'Exit streaming' : 'Streaming mode'
 }
@@ -133,6 +180,8 @@ async function initAvatar(): Promise<void> {
 let audioCtx: AudioContext | null = null
 let ttsSource: AudioBufferSourceNode | null = null
 let mouthRaf = 0
+/** Resolves the promise returned by playTts() when playback ends or is cut. */
+let ttsEnded: (() => void) | null = null
 
 function stopTts(): void {
   if (ttsSource) {
@@ -145,10 +194,12 @@ function stopTts(): void {
   }
   cancelAnimationFrame(mouthRaf)
   avatar?.setMouth(0)
+  ttsEnded?.()
+  ttsEnded = null
 }
 
+/** Plays a synthesized clip and resolves once it has finished sounding. */
 async function playTts(audio: TtsAudio): Promise<void> {
-  if (!avatar) return
   stopTts()
   if (!audioCtx) audioCtx = new AudioContext()
   await audioCtx.resume()
@@ -173,13 +224,19 @@ async function playTts(audio: TtsAudio): Promise<void> {
     avatar?.setMouth(Math.min(1, rms * 4))
     mouthRaf = requestAnimationFrame(loop)
   }
-  src.onended = () => {
-    cancelAnimationFrame(mouthRaf)
-    ttsSource = null
-    avatar?.setMouth(0)
-  }
-  src.start()
-  loop()
+
+  return new Promise<void>((resolve) => {
+    ttsEnded = resolve
+    src.onended = () => {
+      cancelAnimationFrame(mouthRaf)
+      ttsSource = null
+      avatar?.setMouth(0)
+      ttsEnded = null
+      resolve()
+    }
+    src.start()
+    loop()
+  })
 }
 
 async function speakText(text: string): Promise<void> {
@@ -189,6 +246,7 @@ async function speakText(text: string): Promise<void> {
   try {
     const audio = await tts.speak(text, {
       speed: Number(rngTtsSpeed.value) / 100,
+      nfeSteps: Number(rngTtsSteps.value),
       onStatus: (m) => {
         statTtsStatus.textContent = m
       }
@@ -200,6 +258,215 @@ async function speakText(text: string): Promise<void> {
   } finally {
     btnTtsSpeak.disabled = false
     btnDemoSpeech.disabled = false
+  }
+}
+
+// ---------- live chat -> LLM -> speech ----------
+
+/** Speaks a piece of text and resolves when the audio has finished. */
+async function speakAndWait(text: string): Promise<void> {
+  const audio = await tts.speak(text, {
+    speed: Number(rngTtsSpeed.value) / 100,
+    nfeSteps: Number(rngTtsSteps.value),
+    onStatus: (m) => {
+      statTtsStatus.textContent = m
+    }
+  })
+  await playTts(audio)
+}
+
+const chatbot = new Chatbot(async (reply) => {
+  await speakAndWait(reply)
+})
+
+function scrapeConfig(): {
+  messageSelector: string
+  authorSelector: string
+  textSelector: string
+  autoDetect: boolean
+} {
+  return {
+    messageSelector: selMessage.value.trim(),
+    authorSelector: selAuthor.value.trim(),
+    textSelector: selText.value.trim(),
+    autoDetect: chkAutoDetect.checked
+  }
+}
+
+function applyChatbotConfig(): void {
+  chatbot.configure({
+    enabled: chkChatAuto.checked,
+    persona: chatPersona.value.trim() || DEFAULT_PERSONA,
+    maxReplyChars: Number(rngReplyChars.value),
+    cooldownSec: Number(rngCooldown.value),
+    maxAgeSec: Number(rngMaxAge.value),
+    ignore: chatIgnore.value
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+    llm: {
+      baseUrl: llmUrl.value.trim(),
+      model: llmModel.value.trim(),
+      temperature: Number(rngLlmTemp.value) / 100,
+      maxTokens: 160
+    }
+  })
+}
+
+// ---------- chat dock (native view placement) ----------
+function dockBounds(): { x: number; y: number; width: number; height: number } {
+  const rect = chatDock.getBoundingClientRect()
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+}
+
+let chatOpen = false
+
+function syncDockBounds(): void {
+  if (!chatOpen) return
+  void window.api.chatSetBounds(dockBounds())
+}
+
+new ResizeObserver(() => syncDockBounds()).observe(chatDock)
+window.addEventListener('resize', () => syncDockBounds())
+
+async function openChatView(): Promise<void> {
+  const url = chatUrl.value.trim()
+  if (!url) return
+  document.body.classList.add('chat-open')
+  chatOpen = true
+  // Let the grid reflow before measuring where the native view must sit.
+  await new Promise((r) => requestAnimationFrame(r))
+  await window.api.chatOpen(url, dockBounds(), scrapeConfig())
+}
+
+async function closeChatView(): Promise<void> {
+  chatOpen = false
+  document.body.classList.remove('chat-open')
+  await window.api.chatClose()
+  statChatView.textContent = 'closed'
+}
+
+// ---------- chat feed ----------
+const FEED_MAX = 60
+const feedEntries = new Map<string, HTMLElement>()
+
+function feedKey(comment: { author: string; text: string; ts: number }): string {
+  return `${comment.ts}|${comment.author}|${comment.text}`
+}
+
+function feedEntry(comment: { author: string; text: string; ts: number }): HTMLElement {
+  const key = feedKey(comment)
+  const existing = feedEntries.get(key)
+  if (existing) return existing
+
+  const el = document.createElement('div')
+  el.className = 'chat-entry'
+  el.dataset.key = key
+  const who = document.createElement('span')
+  who.className = 'who'
+  who.textContent = `${comment.author}: `
+  const said = document.createElement('span')
+  said.className = 'said'
+  said.textContent = comment.text
+  el.append(who, said)
+  chatFeed.appendChild(el)
+  feedEntries.set(key, el)
+
+  while (chatFeed.childElementCount > FEED_MAX) {
+    const first = chatFeed.firstElementChild as HTMLElement | null
+    if (!first) break
+    if (first.dataset.key) feedEntries.delete(first.dataset.key)
+    first.remove()
+  }
+  chatFeed.scrollTop = chatFeed.scrollHeight
+  return el
+}
+
+function feedNote(
+  comment: { author: string; text: string; ts: number },
+  note: string,
+  cls: string
+): void {
+  const el = feedEntry(comment)
+  el.classList.remove('pending', 'answered', 'skipped', 'failed')
+  el.classList.add(cls)
+  let bot = el.querySelector<HTMLElement>('.bot')
+  if (!bot) {
+    bot = document.createElement('span')
+    bot.className = 'bot'
+    el.appendChild(bot)
+  }
+  bot.textContent = note
+  chatFeed.scrollTop = chatFeed.scrollHeight
+}
+
+function onChatbotEvent(event: ChatbotEvent): void {
+  switch (event.kind) {
+    case 'comment':
+      feedEntry(event.comment)
+      break
+    case 'skipped':
+      feedNote(event.comment, `skipped (${event.reason})`, 'skipped')
+      break
+    case 'thinking':
+      statChatLlm.textContent = 'thinking\u2026'
+      feedNote(event.comment, 'thinking\u2026', 'pending')
+      break
+    case 'reply':
+      statChatLlm.textContent = `replied in ${(event.ms / 1000).toFixed(1)} s`
+      feedNote(event.comment, `\u21B3 ${event.reply}`, 'answered')
+      break
+    case 'speaking':
+      statChatLlm.textContent = 'speaking\u2026'
+      break
+    case 'done':
+      statChatLlm.textContent = 'idle'
+      break
+    case 'error':
+      statChatLlm.textContent = 'error'
+      if (event.comment) feedNote(event.comment, event.message, 'failed')
+      setError(`AI reply failed:\n${event.message}`)
+      break
+    case 'queue':
+      if (event.size > 0) statChatLlm.textContent = `queue: ${event.size}`
+      break
+  }
+}
+
+async function testLlm(): Promise<void> {
+  applyChatbotConfig()
+  btnLlmTest.disabled = true
+  statChatLlm.textContent = 'checking\u2026'
+  setError(null)
+  try {
+    const health = await window.api.llmHealth(llmUrl.value.trim())
+    if (!health.ok) {
+      statChatLlm.textContent = 'offline'
+      setError(`llama.cpp not reachable:\n${health.error ?? 'unknown error'}`)
+      return
+    }
+    statChatLlm.textContent = `online (${health.models[0] ?? 'model'})`
+
+    // End-to-end smoke test that does not depend on the auto-reply toggle:
+    // generate a greeting reply and speak it through the same pipeline.
+    const cfg = chatbot.config
+    const comment = { author: 'Tes', text: 'Halo kak, salam kenal!', ts: Date.now() }
+    feedEntry(comment)
+    feedNote(comment, 'thinking\u2026', 'pending')
+    const res = await window.api.llmChat(cfg.llm, [
+      { role: 'system', content: `${cfg.persona}\n\n${SPEECH_GUARDRAILS}` },
+      { role: 'user', content: `${comment.author} menulis di live chat: "${comment.text}"` }
+    ])
+    const reply = sanitizeForSpeech(res.text, cfg.maxReplyChars)
+    feedNote(comment, `\u21B3 ${reply || '(empty reply)'}`, reply ? 'answered' : 'failed')
+    statChatLlm.textContent = `replied in ${(res.ms / 1000).toFixed(1)} s`
+    if (reply) await speakAndWait(reply)
+    statChatLlm.textContent = 'idle'
+  } catch (err) {
+    statChatLlm.textContent = 'error'
+    setError(`LLM test failed:\n${err instanceof Error ? err.message : String(err)}`)
+  } finally {
+    btnLlmTest.disabled = false
   }
 }
 
@@ -378,22 +645,32 @@ async function frameLoop(): Promise<void> {
 }
 
 // ---------- background ----------
+function applyBackground(url: string): void {
+  const img = new Image()
+  img.onload = () => {
+    compositor.setState({ background: img })
+    bgPreview.innerHTML = ''
+    bgPreview.appendChild(img)
+  }
+  img.onerror = () => setError('Could not load saved background image.')
+  img.src = url
+}
+
 async function pickBackground(): Promise<void> {
   setError(null)
   try {
     const url = await window.api.pickBackground()
     if (!url) return
-    const img = new Image()
-    img.onload = () => {
-      compositor.setState({ background: img })
-      bgPreview.innerHTML = ''
-      bgPreview.appendChild(img)
-    }
-    img.onerror = () => setError('Could not load chosen background image.')
-    img.src = url
+    applyBackground(url)
+    saveSetting('background', url)
   } catch (err) {
     setError(`Background pick failed:\n${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+function restoreBackground(): void {
+  const url = getSetting('background')
+  if (url) applyBackground(url)
 }
 
 // ---------- error ----------
@@ -427,6 +704,10 @@ rngTtsSpeed.addEventListener('input', () => {
   ttsSpeedVal.textContent = (Number(rngTtsSpeed.value) / 100).toFixed(2)
 })
 ttsSpeedVal.textContent = (Number(rngTtsSpeed.value) / 100).toFixed(2)
+rngTtsSteps.addEventListener('input', () => {
+  ttsStepsVal.textContent = String(Number(rngTtsSteps.value))
+})
+ttsStepsVal.textContent = String(Number(rngTtsSteps.value))
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
 })
@@ -453,6 +734,89 @@ $('btn-min').addEventListener('click', () => void window.api.minimizeWindow())
 $('btn-max').addEventListener('click', () => void window.api.toggleMaximize())
 $('btn-close').addEventListener('click', () => void window.api.closeWindow())
 
+// ---------- live chat wiring ----------
+btnChatOpen.addEventListener('click', () => void openChatView())
+btnChatClose.addEventListener('click', () => void closeChatView())
+btnChatReload.addEventListener('click', () => void window.api.chatReload())
+btnChatDevtools.addEventListener('click', () => void window.api.chatDevTools())
+btnChatStop.addEventListener('click', () => {
+  chatbot.stop()
+  stopTts()
+  statChatLlm.textContent = 'stopped'
+})
+
+let picking = false
+btnChatPick.addEventListener('click', () => {
+  picking = !picking
+  btnChatPick.classList.toggle('active', picking)
+  btnChatPick.textContent = picking ? 'Click a message\u2026' : 'Pick message'
+  void window.api.chatPick(picking)
+})
+
+btnLlmTest.addEventListener('click', () => void testLlm())
+btnSelApply.addEventListener('click', () => {
+  void window.api.chatSetConfig(scrapeConfig())
+  statChatView.textContent = 'selectors applied'
+})
+
+chatUrl.addEventListener('change', () => {
+  if (chatOpen) void window.api.chatNavigate(chatUrl.value.trim())
+})
+
+for (const el of [
+  chkChatAuto,
+  chatPersona,
+  chatIgnore,
+  llmUrl,
+  llmModel,
+  rngLlmTemp,
+  rngReplyChars,
+  rngCooldown,
+  rngMaxAge
+]) {
+  el.addEventListener('input', () => applyChatbotConfig())
+  el.addEventListener('change', () => applyChatbotConfig())
+}
+
+rngLlmTemp.addEventListener('input', () => {
+  llmTempVal.textContent = (Number(rngLlmTemp.value) / 100).toFixed(2)
+})
+rngReplyChars.addEventListener('input', () => {
+  replyCharsVal.textContent = rngReplyChars.value
+})
+rngCooldown.addEventListener('input', () => {
+  cooldownVal.textContent = rngCooldown.value
+})
+rngMaxAge.addEventListener('input', () => {
+  maxAgeVal.textContent = rngMaxAge.value
+})
+
+window.api.onChatComment((comment) => chatbot.submit(comment))
+window.api.onChatViewStatus((status) => {
+  if (status.state === 'error') {
+    statChatView.textContent = `error: ${status.error ?? 'unknown'}`
+    return
+  }
+  const parts: string[] = [status.state]
+  if (typeof status.matched === 'number') parts.push(`${status.matched} msg matched`)
+  if (status.mode) parts.push(status.mode)
+  statChatView.textContent = parts.join(' \u00b7 ')
+})
+window.api.onChatPicked((picked) => {
+  selMessage.value = picked.messageSelector
+  selAuthor.value = picked.authorSelector
+  selText.value = picked.textSelector
+  saveSetting('sel-message', picked.messageSelector)
+  saveSetting('sel-author', picked.authorSelector)
+  saveSetting('sel-text', picked.textSelector)
+  picking = false
+  btnChatPick.classList.remove('active')
+  btnChatPick.textContent = 'Pick message'
+  void window.api.chatSetConfig(scrapeConfig())
+  statChatView.textContent = `picked ${picked.messageSelector}`
+})
+chatbot.on(onChatbotEvent)
+
 // ---------- boot ----------
 function initCollapsibleSections(): void {
   const KEY = 'stream-template.sections'
@@ -478,6 +842,15 @@ function initCollapsibleSections(): void {
 
 bindSettingsPersistence()
 initCollapsibleSections()
+restoreBackground()
+// The persona box ships empty in HTML so a saved value wins; fall back to the
+// built-in persona on first run.
+if (!chatPersona.value.trim()) chatPersona.value = DEFAULT_PERSONA
+llmTempVal.textContent = (Number(rngLlmTemp.value) / 100).toFixed(2)
+replyCharsVal.textContent = rngReplyChars.value
+cooldownVal.textContent = rngCooldown.value
+maxAgeVal.textContent = rngMaxAge.value
+applyChatbotConfig()
 void initSegmenter()
 void initAvatar()
 // Camera options are populated asynchronously, so re-apply the saved camera

@@ -3,6 +3,11 @@
  * (src/main/tts.ts, onnxruntime-node) because onnxruntime-web's WASM backend
  * can't initialize inside Electron's renderer (no SharedArrayBuffer / workers).
  * Here we just send text over IPC and play the returned audio buffer.
+ *
+ * Live progress arrives over the `tts:status` IPC push channel (window.api
+ * .onTtsStatus); the renderer must subscribe so the status line reflects what
+ * the worker is actually doing (loading → preprocessing → denoising steps →
+ * decoding), not just "Requesting speech…".
  */
 
 export interface TtsAudio {
@@ -33,6 +38,9 @@ interface TtsManifest {
 class TtsEngine {
   private statusHandlers = new Set<StatusHandler>()
   private manifest: TtsManifest | null = null
+  /** Routes `tts:status` pushes to the currently-active speak() call's handler. */
+  private activeStatus: ((message: string) => void) | null = null
+  private unsubIpcStatus: (() => void) | null = null
 
   onStatus(handler: StatusHandler): () => void {
     this.statusHandlers.add(handler)
@@ -41,6 +49,16 @@ class TtsEngine {
 
   private emit(message: string): void {
     for (const h of this.statusHandlers) h(message)
+  }
+
+  private ensureStatusSubscription(): void {
+    if (this.unsubIpcStatus) return
+    this.unsubIpcStatus = window.api.onTtsStatus((message) => {
+      // Route to the in-flight speak() if it provided a callback, else emit
+      // globally so onStatus() subscribers still see live progress.
+      if (this.activeStatus) this.activeStatus(message)
+      else this.emit(message)
+    })
   }
 
   listVoices(): VoiceInfo[] {
@@ -57,19 +75,25 @@ class TtsEngine {
   }
 
   async speak(text: string, opts: SpeakOptions = {}): Promise<TtsAudio> {
+    this.ensureStatusSubscription()
     const onStatus = opts.onStatus ?? ((m) => this.emit(m))
     if (!this.manifest) await this.loadManifest()
     onStatus('Requesting speech…')
-    const res = await window.api.ttsSpeak({
-      text,
-      speed: opts.speed,
-      nfeSteps: opts.nfeSteps,
-      refWav: opts.refWav,
-      refText: opts.refText
-    })
-    return {
-      samples: new Float32Array(res.samples),
-      sampleRate: res.sampleRate
+    this.activeStatus = onStatus
+    try {
+      const res = await window.api.ttsSpeak({
+        text,
+        speed: opts.speed,
+        nfeSteps: opts.nfeSteps,
+        refWav: opts.refWav,
+        refText: opts.refText
+      })
+      return {
+        samples: new Float32Array(res.samples),
+        sampleRate: res.sampleRate
+      }
+    } finally {
+      this.activeStatus = null
     }
   }
 }

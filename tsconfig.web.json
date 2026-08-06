@@ -5,7 +5,8 @@
     "moduleResolution": "bundler",
     "paths": {
       "@renderer/*": ["./src/renderer/src/*"],
-      "@framework/*": ["./vendor/cubism/src/*"]
+      "@framework/*": ["./vendor/cubism/src/*"],
+      "@shared/*": ["./src/shared/*"]
     },
     "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
     "types": ["node"],
@@ -20,5 +21,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/renderer/src/**/*", "vendor/cubism/src/**/*", "src/preload/*.d.ts"]
+  "include": ["src/renderer/src/**/*", "vendor/cubism/src/**/*", "src/shared/**/*", "src/preload/*.d.ts"]
 }

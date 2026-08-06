@@ -37,6 +37,15 @@
         </div>
       </main>
 
+      <aside id="chat-dock">
+        <div class="chat-dock-hint">
+          <p>Chat browser</p>
+          <p class="hint">
+            Open a chat page to grab comments. Sign in once &#8212; the session is remembered.
+          </p>
+        </div>
+      </aside>
+
       <aside id="controls">
         <details class="section" open>
           <summary>Streaming</summary>
@@ -44,6 +53,116 @@
             <div class="control">
               <button id="btn-streaming" class="primary">Streaming mode</button>
               <p class="hint">Hide the UI and size the window to the video for OBS (Window Capture &#183; F12 toggles)</p>
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Live chat AI</summary>
+          <div class="section-body">
+            <div class="control">
+              <label for="chat-url">Chat page URL</label>
+              <input
+                type="text"
+                id="chat-url"
+                spellcheck="false"
+                value="https://chat.restream.io/chat"
+                placeholder="https://chat.restream.io/chat"
+              />
+              <p class="hint">
+                Restream chat with your TikTok LIVE connected. The embed URL from Chat &#8250;
+                Embed in stream works without signing in.
+              </p>
+            </div>
+            <div class="control btn-row">
+              <button id="btn-chat-open" class="primary">Open chat</button>
+              <button id="btn-chat-close" class="secondary">Close</button>
+            </div>
+            <div class="control btn-row">
+              <button id="btn-chat-reload" class="secondary">Reload</button>
+              <button id="btn-chat-pick" class="secondary">Pick message</button>
+              <button id="btn-chat-devtools" class="secondary">Inspect</button>
+            </div>
+
+            <div class="control">
+              <label for="chk-chat-auto">Auto-reply with AI</label>
+              <input type="checkbox" id="chk-chat-auto" />
+              <p class="hint">
+                Each new comment goes to gemma via llama.cpp, then to TTS. Speech takes tens of
+                seconds per reply, so only the newest comments are answered &#8212; the rest are
+                skipped on purpose.
+              </p>
+            </div>
+
+            <div class="control">
+              <label for="chat-persona">Persona / system prompt</label>
+              <textarea id="chat-persona" rows="3"></textarea>
+            </div>
+
+            <div class="control">
+              <label for="llm-url">llama.cpp server</label>
+              <input type="text" id="llm-url" spellcheck="false" value="http://127.0.0.1:8080" />
+            </div>
+            <div class="control">
+              <label for="llm-model">Model</label>
+              <input type="text" id="llm-model" spellcheck="false" value="gemma-4-E4B-it-Q4_K_M" />
+            </div>
+            <div class="control btn-row">
+              <button id="btn-llm-test" class="secondary">Test model</button>
+              <button id="btn-chat-stop" class="secondary">Stop replies</button>
+            </div>
+
+            <div class="control">
+              <label for="rng-llm-temp">Creativity <span id="llm-temp-val">0.70</span></label>
+              <input type="range" id="rng-llm-temp" min="0" max="140" value="70" />
+            </div>
+            <div class="control">
+              <label for="rng-reply-chars">Reply length <span id="reply-chars-val">140</span> chars</label>
+              <input type="range" id="rng-reply-chars" min="60" max="400" step="20" value="140" />
+            </div>
+            <div class="control">
+              <label for="rng-cooldown">Per-viewer cooldown <span id="cooldown-val">20</span> s</label>
+              <input type="range" id="rng-cooldown" min="0" max="120" step="5" value="20" />
+            </div>
+            <div class="control">
+              <label for="rng-max-age">Skip comments older than <span id="max-age-val">90</span> s</label>
+              <input type="range" id="rng-max-age" min="20" max="300" step="10" value="90" />
+            </div>
+            <div class="control">
+              <label for="chat-ignore">Never reply to (comma separated)</label>
+              <input type="text" id="chat-ignore" spellcheck="false" placeholder="myusername, botname" />
+            </div>
+
+            <details class="subsection">
+              <summary>Scraper selectors</summary>
+              <div class="control">
+                <label for="sel-message">Message element</label>
+                <input type="text" id="sel-message" spellcheck="false" value=".message-item" />
+              </div>
+              <div class="control">
+                <label for="sel-author">Author element</label>
+                <input type="text" id="sel-author" spellcheck="false" value=".message-sender" />
+              </div>
+              <div class="control">
+                <label for="sel-text">Text element</label>
+                <input type="text" id="sel-text" spellcheck="false" value=".message-text" />
+              </div>
+              <div class="control">
+                <label for="chk-auto-detect">Auto-detect when selectors miss</label>
+                <input type="checkbox" id="chk-auto-detect" checked />
+              </div>
+              <div class="control btn-row">
+                <button id="btn-sel-apply" class="secondary">Apply selectors</button>
+              </div>
+            </details>
+
+            <div class="control">
+              <div class="tts-status">Chat: <span id="stat-chat-view">&mdash;</span></div>
+              <div class="tts-status">AI: <span id="stat-chat-llm">&mdash;</span></div>
+            </div>
+            <div class="control">
+              <label>Feed</label>
+              <div id="chat-feed" class="chat-feed"></div>
             </div>
           </div>
         </details>
@@ -136,6 +255,10 @@
             <div class="control">
               <label for="rng-tts-speed">Speed <span id="tts-speed-val">1.00</span>&times;</label>
               <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
+            </div>
+            <div class="control">
+              <label for="rng-tts-steps">Quality <span id="tts-steps-val">8</span> steps</label>
+              <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="8" />
             </div>
             <div class="control tts-buttons">
               <button id="btn-tts-speak" class="primary">Speak</button>

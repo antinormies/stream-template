@@ -35,11 +35,41 @@ body {
 #app {
   display: grid;
   grid-template-rows: 36px 1fr;
-  grid-template-columns: 1fr 280px;
+  grid-template-columns: 1fr 0 280px;
   grid-template-areas:
-    'titlebar titlebar'
-    'stage controls';
+    'titlebar titlebar titlebar'
+    'stage chatdock controls';
   height: 100vh;
+}
+
+/* The chat browser is a native WebContentsView positioned over #chat-dock by
+   the main process, so the dock only reserves layout space. */
+body.chat-open #app {
+  grid-template-columns: 1fr 340px 280px;
+}
+
+#chat-dock {
+  grid-area: chatdock;
+  position: relative;
+  overflow: hidden;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+
+body:not(.chat-open) #chat-dock {
+  display: none;
+}
+
+.chat-dock-hint {
+  padding: 14px;
+  color: var(--text-dim);
+}
+
+.chat-dock-hint p:first-child {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
 }
 
 /* ---------- titlebar ---------- */
@@ -446,9 +476,126 @@ button.primary:hover {
   display: none !important;
 }
 
+/* ---------- live chat AI panel ---------- */
+input[type='text'],
+input[type='number'],
+textarea {
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+
+input[type='text']:focus,
+input[type='number']:focus,
+textarea:focus {
+  border-color: var(--accent);
+}
+
+.btn-row {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-row button {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+button.secondary.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+#controls details.subsection {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+#controls details.subsection summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  user-select: none;
+}
+
+#controls details.subsection[open] summary {
+  margin-bottom: 8px;
+}
+
+#controls details.subsection .control:last-child {
+  margin-bottom: 0;
+}
+
+.chat-feed {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  user-select: text;
+}
+
+.chat-entry {
+  font-size: 12px;
+  line-height: 1.45;
+  border-left: 2px solid var(--border);
+  padding-left: 6px;
+}
+
+.chat-entry .who {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chat-entry .said {
+  color: var(--text);
+}
+
+.chat-entry .bot {
+  display: block;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.chat-entry.pending {
+  border-left-color: var(--accent);
+}
+
+.chat-entry.answered {
+  border-left-color: #3fb950;
+}
+
+.chat-entry.skipped {
+  opacity: 0.45;
+}
+
+.chat-entry.failed {
+  border-left-color: var(--danger);
+}
+
+.chat-entry.failed .bot {
+  color: #ffb3b6;
+}
+
 /* ---------- streaming / OBS ---------- */
 /* Hide the editor chrome so Window Capture grabs only the stage. */
 body.streaming #controls,
+body.streaming #chat-dock,
 body.streaming #titlebar {
   display: none;
 }

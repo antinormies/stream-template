@@ -15,5 +15,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "electron.vite.config.ts", "scripts/**/*"]
+  "include": ["src/main/**/*", "src/shared/**/*", "electron.vite.config.ts", "scripts/**/*"]
 }

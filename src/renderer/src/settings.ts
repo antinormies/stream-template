@@ -49,6 +49,11 @@ export function saveSetting(id: string, value: string | boolean): void {
   write(settings)
 }
 
+/** Reads a single saved value (or null). */
+export function getSetting(id: string): string | null {
+  return read()[id] ?? null
+}
+
 /** Wires global delegation so any element with an id auto-saves on change. */
 export function bindSettingsPersistence(): void {
   const handler = (e: Event): void => {
