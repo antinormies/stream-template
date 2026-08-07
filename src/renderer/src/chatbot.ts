@@ -170,8 +170,13 @@ export function parseBotReply(raw: string, maxChars: number): BotReply {
   }
 
   const emotion = extractEmotion(tts)
-  // Drop the tag from the text that is actually spoken/displayed.
-  const cleanTts = tts.replace(EMOTION_RE, ' ').replace(/^["'“”\s]+/, '')
+  // Drop the emotion tag from what is actually spoken/displayed — the known
+  // ones anywhere, and any other leading [tag] the model invents (e.g.
+  // [friendly]), which would otherwise be read aloud as a stray word.
+  const cleanTts = tts
+    .replace(EMOTION_RE, ' ')
+    .replace(/^\s*\[[^\]]*\]/, ' ')
+    .replace(/^["'“”\s]+/, '')
   return {
     reply: sanitizeForSpeech(reply, maxChars) || sanitizeForSpeech(cleanTts, maxChars),
     tts: sanitizeForSpeech(cleanTts, maxChars),
@@ -300,9 +305,9 @@ export class Chatbot {
               baseUrl: this.settings.llm.baseUrl,
               model: this.settings.llm.model,
               temperature: this.settings.llm.temperature,
-              // JSON + emotion tag make the output ~2x the spoken text, so give
-              // gemma a little more headroom than a plain one-sentence answer.
-              maxTokens: Math.max(80, Math.ceil(this.settings.maxReplyChars / 2))
+              // JSON + emotion tag make the output ~1.5-2x the spoken text, so give
+              // the model headroom over the reply character budget.
+              maxTokens: Math.max(160, Math.ceil(this.settings.maxReplyChars * 1.5))
             },
             this.buildMessages(comment)
           )

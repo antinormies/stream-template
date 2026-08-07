@@ -40,15 +40,6 @@ const ttsSpeedVal = $<HTMLSpanElement>('tts-speed-val')
 const rngTtsSteps = $<HTMLInputElement>('rng-tts-steps')
 const ttsStepsVal = $<HTMLSpanElement>('tts-steps-val')
 const statTtsStatus = $<HTMLSpanElement>('stat-tts-status')
-const chatDock = $<HTMLElement>('chat-dock')
-const chatUrl = $<HTMLInputElement>('chat-url')
-const btnChatOpen = $<HTMLButtonElement>('btn-chat-open')
-const btnChatClose = $<HTMLButtonElement>('btn-chat-close')
-const btnChatReload = $<HTMLButtonElement>('btn-chat-reload')
-const btnChatPick = $<HTMLButtonElement>('btn-chat-pick')
-const btnChatDevtools = $<HTMLButtonElement>('btn-chat-devtools')
-const btnChatStop = $<HTMLButtonElement>('btn-chat-stop')
-const btnLlmTest = $<HTMLButtonElement>('btn-llm-test')
 const chkChatAuto = $<HTMLInputElement>('chk-chat-auto')
 const chatPersona = $<HTMLTextAreaElement>('chat-persona')
 const chatIgnore = $<HTMLInputElement>('chat-ignore')
@@ -62,17 +53,13 @@ const rngCooldown = $<HTMLInputElement>('rng-cooldown')
 const cooldownVal = $<HTMLSpanElement>('cooldown-val')
 const rngMaxAge = $<HTMLInputElement>('rng-max-age')
 const maxAgeVal = $<HTMLSpanElement>('max-age-val')
-const selMessage = $<HTMLInputElement>('sel-message')
-const selAuthor = $<HTMLInputElement>('sel-author')
-const selText = $<HTMLInputElement>('sel-text')
-const chkAutoDetect = $<HTMLInputElement>('chk-auto-detect')
-const btnSelApply = $<HTMLButtonElement>('btn-sel-apply')
+const btnLlmTest = $<HTMLButtonElement>('btn-llm-test')
+const btnChatStop = $<HTMLButtonElement>('btn-chat-stop')
 const chatFeed = $<HTMLElement>('chat-feed')
-const statChatView = $<HTMLSpanElement>('stat-chat-view')
 const statChatLlm = $<HTMLSpanElement>('stat-chat-llm')
 const chkTikTokEnable = $<HTMLInputElement>('chk-tiktok-enable')
 const tikTokUsername = $<HTMLInputElement>('tiktok-username')
-const tikTokSignKey = $<HTMLInputElement>('tiktok-sign-key')
+const tikTokApiKey = $<HTMLInputElement>('tiktok-sign-key')
 const statTikTok = $<HTMLSpanElement>('stat-tiktok')
 const btnStart = $<HTMLButtonElement>('btn-start')
 const btnStreaming = $<HTMLButtonElement>('btn-streaming')
@@ -128,8 +115,8 @@ const compositor = new Compositor(output, bgLayer, stage, {
   filter: selFilter.value as FilterKind
 })
 
-const preview = new PreviewTransform(stage, view, viewHandle)
-const avatarPreview = new PreviewTransform(stage, avatarLayer, avatarHandle)
+const preview = new PreviewTransform(stage, view, viewHandle, 'preview-camera')
+const avatarPreview = new PreviewTransform(stage, avatarLayer, avatarHandle, 'preview-avatar')
 
 // ---------- streaming / OBS ----------
 let streaming = false
@@ -140,9 +127,6 @@ async function toggleStreaming(): Promise<void> {
     editorBounds = { width: window.innerWidth, height: window.innerHeight }
     streaming = true
     document.body.classList.add('streaming')
-    // The chat browser is a native view: CSS cannot hide it, and it would be
-    // captured by OBS along with the stage.
-    void window.api.chatSetVisible(false)
     const [rw, rh] = selResolution.value.split('x').map(Number)
     const W = video.videoWidth || rw
     const H = video.videoHeight || rh
@@ -151,11 +135,6 @@ async function toggleStreaming(): Promise<void> {
     streaming = false
     document.body.classList.remove('streaming')
     await window.api.setWindowBounds(editorBounds.width, editorBounds.height, false)
-    if (chatOpen) {
-      await new Promise((r) => requestAnimationFrame(r))
-      await window.api.chatSetBounds(dockBounds())
-      void window.api.chatSetVisible(true)
-    }
   }
   btnStreaming.textContent = streaming ? 'Exit streaming' : 'Streaming mode'
 }
@@ -181,7 +160,7 @@ async function initAvatar(): Promise<void> {
   statAvatar.textContent = 'loading\u2026'
   try {
     avatar = await createAvatar(avatarLayer, avatarCanvas)
-    avatarPreview.reset()
+    avatarPreview.restore()
     statAvatar.textContent = 'ready'
     console.info('[stream] live2d avatar ready')
   } catch (err) {
@@ -311,20 +290,6 @@ const chatbot = new Chatbot(async (text, _comment, emotion) => {
   await speakAndWait(text, emotion)
 })
 
-function scrapeConfig(): {
-  messageSelector: string
-  authorSelector: string
-  textSelector: string
-  autoDetect: boolean
-} {
-  return {
-    messageSelector: selMessage.value.trim(),
-    authorSelector: selAuthor.value.trim(),
-    textSelector: selText.value.trim(),
-    autoDetect: chkAutoDetect.checked
-  }
-}
-
 function applyChatbotConfig(): void {
   chatbot.configure({
     enabled: chkChatAuto.checked,
@@ -343,39 +308,6 @@ function applyChatbotConfig(): void {
       maxTokens: 160
     }
   })
-}
-
-// ---------- chat dock (native view placement) ----------
-function dockBounds(): { x: number; y: number; width: number; height: number } {
-  const rect = chatDock.getBoundingClientRect()
-  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-}
-
-let chatOpen = false
-
-function syncDockBounds(): void {
-  if (!chatOpen) return
-  void window.api.chatSetBounds(dockBounds())
-}
-
-new ResizeObserver(() => syncDockBounds()).observe(chatDock)
-window.addEventListener('resize', () => syncDockBounds())
-
-async function openChatView(): Promise<void> {
-  const url = chatUrl.value.trim()
-  if (!url) return
-  document.body.classList.add('chat-open')
-  chatOpen = true
-  // Let the grid reflow before measuring where the native view must sit.
-  await new Promise((r) => requestAnimationFrame(r))
-  await window.api.chatOpen(url, dockBounds(), scrapeConfig())
-}
-
-async function closeChatView(): Promise<void> {
-  chatOpen = false
-  document.body.classList.remove('chat-open')
-  await window.api.chatClose()
-  statChatView.textContent = 'closed'
 }
 
 // ---------- chat feed ----------
@@ -794,33 +726,13 @@ $('btn-max').addEventListener('click', () => void window.api.toggleMaximize())
 $('btn-close').addEventListener('click', () => void window.api.closeWindow())
 
 // ---------- live chat wiring ----------
-btnChatOpen.addEventListener('click', () => void openChatView())
-btnChatClose.addEventListener('click', () => void closeChatView())
-btnChatReload.addEventListener('click', () => void window.api.chatReload())
-btnChatDevtools.addEventListener('click', () => void window.api.chatDevTools())
 btnChatStop.addEventListener('click', () => {
   chatbot.stop()
   stopTts()
   statChatLlm.textContent = 'stopped'
 })
 
-let picking = false
-btnChatPick.addEventListener('click', () => {
-  picking = !picking
-  btnChatPick.classList.toggle('active', picking)
-  btnChatPick.textContent = picking ? 'Click a message\u2026' : 'Pick message'
-  void window.api.chatPick(picking)
-})
-
 btnLlmTest.addEventListener('click', () => void testLlm())
-btnSelApply.addEventListener('click', () => {
-  void window.api.chatSetConfig(scrapeConfig())
-  statChatView.textContent = 'selectors applied'
-})
-
-chatUrl.addEventListener('change', () => {
-  if (chatOpen) void window.api.chatNavigate(chatUrl.value.trim())
-})
 
 for (const el of [
   chkChatAuto,
@@ -851,41 +763,18 @@ rngMaxAge.addEventListener('input', () => {
 })
 
 window.api.onChatComment((comment) => chatbot.submit(comment))
-window.api.onChatViewStatus((status) => {
-  if (status.state === 'error') {
-    statChatView.textContent = `error: ${status.error ?? 'unknown'}`
-    return
-  }
-  const parts: string[] = [status.state]
-  if (typeof status.matched === 'number') parts.push(`${status.matched} msg matched`)
-  if (status.mode) parts.push(status.mode)
-  statChatView.textContent = parts.join(' \u00b7 ')
-})
-window.api.onChatPicked((picked) => {
-  selMessage.value = picked.messageSelector
-  selAuthor.value = picked.authorSelector
-  selText.value = picked.textSelector
-  saveSetting('sel-message', picked.messageSelector)
-  saveSetting('sel-author', picked.authorSelector)
-  saveSetting('sel-text', picked.textSelector)
-  picking = false
-  btnChatPick.classList.remove('active')
-  btnChatPick.textContent = 'Pick message'
-  void window.api.chatSetConfig(scrapeConfig())
-  statChatView.textContent = `picked ${picked.messageSelector}`
-})
 
 // ---------- native TikTok LIVE source ----------
 function pushTikTokSettings(): void {
   void window.api.chatTikTokConfigure({
     username: tikTokUsername.value,
-    signApiKey: tikTokSignKey.value,
+    apiKey: tikTokApiKey.value,
     enabled: chkTikTokEnable.checked
   })
 }
 chkTikTokEnable.addEventListener('change', pushTikTokSettings)
 tikTokUsername.addEventListener('change', pushTikTokSettings)
-tikTokSignKey.addEventListener('change', pushTikTokSettings)
+tikTokApiKey.addEventListener('change', pushTikTokSettings)
 window.api.onChatTikTokStatus((status) => {
   if (status.state === 'error') {
     statTikTok.textContent = `error: ${status.error ?? 'unknown'}`

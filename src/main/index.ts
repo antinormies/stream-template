@@ -1,18 +1,14 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen, type Rectangle } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, protocol, net, screen } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { TtsEngine } from './tts'
 import { EdgeTts } from './edge-tts'
-import { ChatViewHost } from './chatview'
-import { TikTokLiveSource } from './tiktok-live'
+import { TikTokRelaySource } from './tiktok-relay'
 import { llmChat, llmHealth, cancelLlm, type LlmConfig, type LlmMessage } from './llm'
-import type { ScrapeConfig, ScrapedComment, Emotion } from '../shared/chat'
+import type { ScrapedComment, Emotion } from '../shared/chat'
 
 let mainWindow: BrowserWindow | null = null
-
-/** Docked chat browser; created eagerly so window handlers can close it. */
-const chatView = new ChatViewHost()
 
 export function resourceRoot(): string {
   if (app.isPackaged) {
@@ -121,7 +117,6 @@ function createWindow(): void {
   // survives, so it must be re-attached to the reloaded UI).
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     console.error(`[stream] renderer gone: ${details.reason} (${details.exitCode})`)
-    chatView.close()
     if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
       mainWindow?.webContents.reload()
     }
@@ -145,7 +140,6 @@ function createWindow(): void {
   }
 
   mainWindow.on('closed', () => {
-    chatView.close()
     mainWindow = null
   })
 }
@@ -255,7 +249,7 @@ function extOf(path: string): string {
   return match ? match[1] : '.img'
 }
 
-// ---------- live chat: docked browser + local LLM ----------
+// ---------- live chat: native TikTok LIVE source ----------
 
 const recentComments = new Map<string, number>()
 function dedupeComment(comment: ScrapedComment): boolean {
@@ -267,18 +261,7 @@ function dedupeComment(comment: ScrapedComment): boolean {
   return true
 }
 
-chatView.onComment((comment) => {
-  if (!dedupeComment(comment)) return
-  mainWindow?.webContents.send('chat:comment', comment)
-})
-chatView.onStatus((status) => {
-  mainWindow?.webContents.send('chat:view-status', status)
-})
-chatView.onPicked((picked) => {
-  mainWindow?.webContents.send('chat:picked', picked)
-})
-
-const tikTokSource = new TikTokLiveSource()
+const tikTokSource = new TikTokRelaySource()
 tikTokSource.onComment((comment) => {
   if (!dedupeComment(comment)) return
   mainWindow?.webContents.send('chat:comment', comment)
@@ -289,33 +272,11 @@ tikTokSource.onStatus((status) => {
 
 ipcMain.handle(
   'tiktok:configure',
-  (_e, settings: { username: string; signApiKey: string; enabled: boolean }) => {
+  (_e, settings: { username: string; apiKey: string; enabled: boolean }) => {
     tikTokSource.configure(settings)
   }
 )
 ipcMain.handle('tiktok:stop', () => tikTokSource.disconnect())
-
-ipcMain.handle(
-  'chatview:open',
-  (event, payload: { url: string; bounds: Rectangle; config?: Partial<ScrapeConfig> }): boolean => {
-    const win = winOf(event)
-    if (!win) return false
-    if (payload.config) chatView.setConfig(payload.config)
-    chatView.open(win, payload.url, payload.bounds)
-    return true
-  }
-)
-ipcMain.handle('chatview:close', () => chatView.close())
-ipcMain.handle('chatview:navigate', (_e, url: string) => chatView.navigate(url))
-ipcMain.handle('chatview:reload', () => chatView.reload())
-ipcMain.handle('chatview:set-bounds', (_e, bounds: Rectangle) => chatView.setBounds(bounds))
-ipcMain.handle('chatview:set-visible', (_e, visible: boolean) => chatView.setVisible(visible))
-ipcMain.handle('chatview:set-config', (_e, config: Partial<ScrapeConfig>) => chatView.setConfig(config))
-ipcMain.handle('chatview:rescan', () => chatView.rescan())
-ipcMain.handle('chatview:pick', (_e, active: boolean) =>
-  active ? chatView.startPick() : chatView.stopPick()
-)
-ipcMain.handle('chatview:devtools', () => chatView.toggleDevTools())
 
 ipcMain.handle(
   'llm:chat',

@@ -37,15 +37,6 @@
         </div>
       </main>
 
-      <aside id="chat-dock">
-        <div class="chat-dock-hint">
-          <p>Chat browser</p>
-          <p class="hint">
-            Open a chat page to grab comments. Sign in once &#8212; the session is remembered.
-          </p>
-        </div>
-      </aside>
-
       <aside id="controls">
         <details class="section" open>
           <summary>Streaming</summary>
@@ -61,36 +52,13 @@
           <summary>Live chat AI</summary>
           <div class="section-body">
             <div class="control">
-              <label for="chat-url">Chat page URL</label>
-              <input
-                type="text"
-                id="chat-url"
-                spellcheck="false"
-                value="https://chat.restream.io/embed?token=823d57e3-515d-4f19-8928-d891279045a7"
-                placeholder="https://chat.restream.io/chat"
-              />
-              <p class="hint">
-                Restream chat with your TikTok LIVE connected. The embed URL from Chat &#8250;
-                Embed in stream works without signing in.
-              </p>
-            </div>
-            <div class="control btn-row">
-              <button id="btn-chat-open" class="primary">Open chat</button>
-              <button id="btn-chat-close" class="secondary">Close</button>
-            </div>
-            <div class="control btn-row">
-              <button id="btn-chat-reload" class="secondary">Reload</button>
-              <button id="btn-chat-pick" class="secondary">Pick message</button>
-              <button id="btn-chat-devtools" class="secondary">Inspect</button>
-            </div>
-
-            <div class="control">
               <label for="chk-chat-auto">Auto-reply with AI</label>
               <input type="checkbox" id="chk-chat-auto" />
               <p class="hint">
-                Each new comment goes to gemma via llama.cpp, then to TTS. Reply speed follows the
-                speech engine: online (Edge TTS) is ~1&#8211;3 s, local is tens of seconds per reply,
-                so only the newest comments are answered &#8212; the rest are skipped on purpose.
+                Each new TikTok LIVE comment goes to gemma via llama.cpp, then to TTS. Reply speed
+                follows the speech engine: online (Edge TTS) is ~1&#8211;3 s, local is tens of
+                seconds per reply, so only the newest comments are answered &#8212; the rest are
+                skipped on purpose.
               </p>
             </div>
 
@@ -134,36 +102,13 @@
             </div>
 
             <details class="subsection">
-              <summary>Scraper selectors</summary>
-              <div class="control">
-                <label for="sel-message">Message element</label>
-                <input type="text" id="sel-message" spellcheck="false" value=".message-item" />
-              </div>
-              <div class="control">
-                <label for="sel-author">Author element</label>
-                <input type="text" id="sel-author" spellcheck="false" value=".message-sender" />
-              </div>
-              <div class="control">
-                <label for="sel-text">Text element</label>
-                <input type="text" id="sel-text" spellcheck="false" value=".message-text" />
-              </div>
-              <div class="control">
-                <label for="chk-auto-detect">Auto-detect when selectors miss</label>
-                <input type="checkbox" id="chk-auto-detect" checked />
-              </div>
-              <div class="control btn-row">
-                <button id="btn-sel-apply" class="secondary">Apply selectors</button>
-              </div>
-            </details>
-
-            <details class="subsection">
-              <summary>TikTok LIVE (native WebSocket)</summary>
+              <summary>TikTok LIVE (free relay)</summary>
               <div class="control">
                 <label for="chk-tiktok-enable">Enable TikTok source</label>
                 <input type="checkbox" id="chk-tiktok-enable" />
                 <p class="hint">
-                  Connects straight to TikTok's Webcast stream &#8212; real-time comments, no docked
-                  browser needed. Requires your username and a free Euler Stream sign API key.
+                  Real-time comments via the free Tik.Tools relay &#8212; no sign server, no docked
+                  browser, TikTok never sees your IP. Requires your username and a free Tik.Tools API key.
                 </p>
               </div>
               <div class="control">
@@ -171,20 +116,19 @@
                 <input type="text" id="tiktok-username" spellcheck="false" placeholder="yourusername" />
               </div>
               <div class="control">
-                <label for="tiktok-sign-key">Euler Stream sign API key</label>
+                <label for="tiktok-sign-key">Tik.Tools API key</label>
                 <input
                   type="password"
                   id="tiktok-sign-key"
                   spellcheck="false"
                   autocomplete="off"
-                  placeholder="get one at eulerstream.com"
+                  placeholder="get a free key at tik.tools"
                 />
               </div>
               <div class="tts-status">TikTok: <span id="stat-tiktok">&mdash;</span></div>
             </details>
 
             <div class="control">
-              <div class="tts-status">Chat: <span id="stat-chat-view">&mdash;</span></div>
               <div class="tts-status">AI: <span id="stat-chat-llm">&mdash;</span></div>
             </div>
             <div class="control">
@@ -302,10 +246,10 @@
           <div class="section-body">
             <div class="control">
               <label for="sel-tts-engine">Speech engine</label>
-              <select id="sel-tts-engine">
-                <option value="online" selected>Edge TTS (online, free unlimited)</option>
-                <option value="local">Local F5 (offline)</option>
-              </select>
+                <select id="sel-tts-engine">
+                  <option value="online">Edge TTS (online, free unlimited)</option>
+                  <option value="local" selected>Local F5 (offline)</option>
+                </select>
               <p class="hint" id="tts-engine-hint">
                 Online uses Microsoft Edge's neural voices (~1&#8211;3 s per reply, free &amp;
                 unlimited, needs internet). Local runs F5-TTS ONNX on this machine (slow, no

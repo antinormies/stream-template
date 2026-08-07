@@ -9,10 +9,12 @@ const { WaveFile } = wavefile
 /**
  * Target speaking rate for generated speech (chars per second). F5 inherits the
  * reference clip's tempo, which is unusably fast here; decoupling the duration
- * from the ref removes the rushed/mumbled output. Lower = slower/clearer.
+ * from the ref removes the rushed/mumbled output. Normal speech is ~12-16 cps.
+ * Do NOT lower this toward ~3: the model is asked to fill that many frames, and
+ * over-requesting pads the utterance with drawn-out/repeated syllables (heard as
+ * a "doubled"/stuttering reply). TTS_CPS=<n> overrides without rebuilding.
  */
-// Override the pacing with TTS_CPS=<n> (chars/sec) without rebuilding.
-const NATURAL_CHARS_PER_SEC = Number(process.env.TTS_CPS) > 0 ? Number(process.env.TTS_CPS) : 3
+const NATURAL_CHARS_PER_SEC = Number(process.env.TTS_CPS) > 0 ? Number(process.env.TTS_CPS) : 14
 
 /**
  * F5-TTS (Indonesian) inference run in an isolated OS process
@@ -215,20 +217,20 @@ async function synthesize(
    * generated text at a natural speaking rate instead, then let the speed
    * slider scale it. The decode graph emits exactly `duration - refAudioLen`
    * frames of speech.
-   *
-   * The generated text is split into chunks (TTS_CHUNK chars, default 12) and
-   * each chunk is denoised on its own. A single slow-paced / long utterance
-   * would otherwise allocate activations that exceed RAM once the rest of the
-   * app (camera, segmentation, Live2D, chat) competes for memory and kills the
-   * worker (exit 133), and would also blow the exported max_signal_length cap.
-   * Chunking caps per-pass memory and clears the length limit; because the
-   * decode graph emits only the generated (non-reference) frames, concatenating
-   * the chunks yields continuous speech.
    */
   const chunkChars = Math.max(
     4,
     Number(process.env.TTS_CHUNK) > 0 ? Number(process.env.TTS_CHUNK) : 10
   )
+
+  // Split the generated text into chunks and denoise each separately. A single
+  // (un-chunked) pass allocates activations proportional to the whole
+  // sequence; under the app's combined load (camera, segmentation, Live2D,
+  // chat) that overflows RAM and kills the worker (exit 133). Chunking caps
+  // per-pass memory (each chunk stays well under the crash threshold) and also
+  // clears the exported max_signal_length cap. The decode graph emits only the
+  // generated (non-reference) frames, so concatenating the chunks yields ONE
+  // continuous sentence — a single speech, synthesized in memory-safe pieces.
   const chunks = chunkLatin(genText, chunkChars)
 
   const genSamples: Float32Array[] = []

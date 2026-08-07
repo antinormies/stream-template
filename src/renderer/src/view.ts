@@ -1,3 +1,5 @@
+import { saveSetting, getSetting } from './settings'
+
 const MIN_W = 80
 
 interface Rect {
@@ -9,8 +11,8 @@ interface Rect {
 
 /**
  * OBS-style free transform for the preview: drag to move, corner handle
- * to scale (aspect locked), double-click to reset to fit. Visual-only,
- * so OBS window capture picks up the transformed preview.
+ * to scale (aspect locked), double-click to reset to fit. Position and size
+ * persist to localStorage (normalized to the stage) and are restored on boot.
  */
 export class PreviewTransform {
   private rect: Rect = { x: 0, y: 0, w: 320, h: 180 }
@@ -23,7 +25,9 @@ export class PreviewTransform {
   constructor(
     private stage: HTMLElement,
     private view: HTMLElement,
-    private handle: HTMLElement
+    private handle: HTMLElement,
+    /** localStorage key; null disables persistence. */
+    private persistKey: string | null = null
   ) {
     this.observer = new ResizeObserver(() => this.onStageResize())
     this.observer.observe(stage)
@@ -44,11 +48,29 @@ export class PreviewTransform {
       this.rect.h = this.rect.w / aspect
       this.apply()
     } else {
-      this.reset()
+      this.restore()
     }
   }
 
+  /** Applies a saved position/size, or fits to stage when none is saved. */
+  restore(): void {
+    const saved = this.readSaved()
+    if (saved) {
+      this.rect = saved
+      this.userTouched = true
+      this.apply()
+      return
+    }
+    this.fitToStage()
+  }
+
+  /** Fits to stage and persists the result (double-click handler). */
   reset(): void {
+    this.fitToStage()
+    this.save()
+  }
+
+  private fitToStage(): void {
     const sw = this.stage.clientWidth
     const sh = this.stage.clientHeight
     if (sw === 0 || sh === 0) return
@@ -61,6 +83,47 @@ export class PreviewTransform {
     this.rect = { x: (sw - w) / 2, y: (sh - h) / 2, w, h }
     this.userTouched = false
     this.apply()
+  }
+
+  /** Saved rect is stored normalized to the stage; height is re-derived from
+   *  the current aspect so content never stretches on resolution changes. */
+  private readSaved(): Rect | null {
+    if (!this.persistKey) return null
+    const raw = getSetting(this.persistKey)
+    if (!raw) return null
+    try {
+      const { x, y, w } = JSON.parse(raw) as { x: number; y: number; w: number }
+      const sw = this.stage.clientWidth
+      const sh = this.stage.clientHeight
+      if (
+        sw === 0 ||
+        sh === 0 ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(w)
+      ) {
+        return null
+      }
+      const width = w * sw
+      return { x: x * sw, y: y * sh, w: width, h: width / this.aspect }
+    } catch {
+      return null
+    }
+  }
+
+  private save(): void {
+    if (!this.persistKey) return
+    const sw = this.stage.clientWidth
+    const sh = this.stage.clientHeight
+    if (sw === 0 || sh === 0) return
+    saveSetting(
+      this.persistKey,
+      JSON.stringify({
+        x: this.rect.x / sw,
+        y: this.rect.y / sh,
+        w: this.rect.w / sw
+      })
+    )
   }
 
   private onStageResize(): void {
@@ -140,10 +203,12 @@ export class PreviewTransform {
     if (this.dragging) {
       this.dragging = false
       this.view.classList.remove('dragging')
+      this.save()
     }
     if (this.resizing) {
       this.resizing = false
       this.view.classList.remove('resizing')
+      this.save()
     }
   }
 

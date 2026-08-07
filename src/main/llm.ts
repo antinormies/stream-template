@@ -98,7 +98,12 @@ export async function llmChat(config: LlmConfig, messages: LlmMessage[]): Promis
         messages,
         temperature: config.temperature ?? 0.7,
         max_tokens: config.maxTokens ?? 160,
-        stream: false
+        stream: false,
+        // gemma-4 E4B reasons by default: it burns its whole token budget on
+        // `reasoning_content` and returns an empty `content` (the app then skips
+        // the reply as "empty"). Disable thinking so the answer is produced
+        // directly; harmless on models that don't support it.
+        chat_template_kwargs: { enable_thinking: false }
       }),
       signal: controller.signal
     })

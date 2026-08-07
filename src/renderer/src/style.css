@@ -35,41 +35,11 @@ body {
 #app {
   display: grid;
   grid-template-rows: 36px 1fr;
-  grid-template-columns: 1fr 0 280px;
+  grid-template-columns: 1fr 280px;
   grid-template-areas:
-    'titlebar titlebar titlebar'
-    'stage chatdock controls';
+    'titlebar titlebar'
+    'stage controls';
   height: 100vh;
-}
-
-/* The chat browser is a native WebContentsView positioned over #chat-dock by
-   the main process, so the dock only reserves layout space. */
-body.chat-open #app {
-  grid-template-columns: 1fr 340px 280px;
-}
-
-#chat-dock {
-  grid-area: chatdock;
-  position: relative;
-  overflow: hidden;
-  background: var(--panel);
-  border-left: 1px solid var(--border);
-}
-
-body:not(.chat-open) #chat-dock {
-  display: none;
-}
-
-.chat-dock-hint {
-  padding: 14px;
-  color: var(--text-dim);
-}
-
-.chat-dock-hint p:first-child {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 6px;
 }
 
 /* ---------- titlebar ---------- */
@@ -608,7 +578,6 @@ button.secondary.active {
 /* ---------- streaming / OBS ---------- */
 /* Hide the editor chrome so Window Capture grabs only the stage. */
 body.streaming #controls,
-body.streaming #chat-dock,
 body.streaming #titlebar {
   display: none;
 }

@@ -21,11 +21,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           // Main window bridge.
-          index: resolve('src/preload/index.ts'),
-          // Scraper injected into the docked chat WebContentsView; runs in the
-          // isolated world of a third-party page (Restream), so it must stay a
-          // separate bundle with no shared globals.
-          chatview: resolve('src/preload/chatview.ts')
+          index: resolve('src/preload/index.ts')
         }
       }
     }
