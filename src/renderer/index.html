@@ -57,517 +57,554 @@
         </section>
       </main>
 
-      <aside id="controls">
-        <div id="on-air-banner" class="on-air-banner hidden">
-          <span class="on-air-dot"></span>
-          <span id="on-air-text">ON AIR</span>
-          <button id="btn-on-air-stop" class="danger-btn">Stop</button>
-        </div>
-
-        <details class="section stats-section" open>
-          <summary>Studio Monitor</summary>
-          <div class="section-body">
-            <div class="stat-hero">
-              <div class="stat-card stat-card-program" id="stat-card-program">
-                <div class="stat-label" id="stat-program-label">Preview FPS</div>
-                <div class="stat-big">
-                  <span id="stat-program-fps">&#8212;</span>
-                  <span class="stat-unit">fps</span>
-                </div>
-                <div class="stat-meter"><div id="stat-program-meter" class="stat-meter-fill stat-meter-sky"></div></div>
-                <div class="stat-caption" id="stat-program-caption">Checking studio helper&#8230;</div>
-              </div>
-              <div class="stat-card stat-card-phone" id="stat-card-phone">
-                <div class="stat-label">Phone FPS</div>
-                <div class="stat-big">
-                  <span id="stat-phone-fps">&#8212;</span>
-                  <span class="stat-unit">fps</span>
-                </div>
-                <div class="stat-meter"><div id="stat-phone-meter" class="stat-meter-fill stat-meter-mint"></div></div>
-                <div class="stat-caption" id="stat-phone-caption">Offline</div>
-              </div>
-            </div>
-            <div class="stat-meta">
-              <div class="stat-meta-row">
-                <span class="stat-meta-label">Program output</span>
-                <span id="stat-program-res" class="stat-meta-value">&#8212;</span>
-              </div>
-              <div class="stat-meta-row">
-                <span class="stat-meta-label">Compositor</span>
-                <span id="stat-compositor" class="stat-meta-value">&#8212;</span>
-              </div>
-            </div>
-            <div class="tts-status stat-phone-meta" id="studio-phone-meta">Waiting for phone video</div>
-            <div class="stat-pipeline" id="studio-pipeline-meta">Checking native studio helper&#8230;</div>
+      <aside id="controls" aria-label="Studio controls">
+        <nav id="side-menu" aria-label="Studio menu">
+          <div id="on-air-banner" class="on-air-banner hidden">
+            <span class="on-air-dot"></span>
+            <span id="on-air-text">ON AIR</span>
+            <button id="btn-on-air-stop" class="danger-btn">Stop</button>
           </div>
-        </details>
-        <details class="section" open>
-          <summary>Camera</summary>
-          <div class="section-body">
-            <div id="placeholder" class="placeholder">
-              <p>Camera off</p>
-              <button id="btn-start" class="primary">Start camera</button>
-            </div>
-            <div class="control">
-              <button id="btn-camera-toggle" class="secondary">Stop camera</button>
-              <p class="hint">Camera is optional &#8212; turning it off does not stop phone capture or avatar.</p>
-            </div>
-            <div class="control">
-              <label for="sel-resolution">Resolution</label>
-              <select id="sel-resolution">
-                <option value="640x360">640 x 360</option>
-                <option value="1280x720">1280 x 720</option>
-                <option value="1920x1080" selected>1920 x 1080</option>
-              </select>
+
+          <div class="menu-scroll">
+            <div class="menu-group" role="group" aria-label="Sources">
+              <span class="menu-group-label" aria-hidden="true">Sources</span>
+              <button class="menu-item" data-menu="android" aria-controls="panel-android" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>
+                <span class="menu-label">Android</span>
+              </button>
+              <button class="menu-item" data-menu="camera" aria-controls="panel-camera" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 10.5 6-3v9l-6-3" /></svg>
+                <span class="menu-label">Camera</span>
+              </button>
+              <button class="menu-item" data-menu="avatar" aria-controls="panel-avatar" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.5" /><path d="M3.5 21c.8-4.2 4.2-6.5 8.5-6.500s7.7 2.3 8.5 6.5" /></svg>
+                <span class="menu-label">Avatar</span>
+              </button>
             </div>
 
-            <div class="control">
-              <label for="sel-camera">Camera</label>
-              <select id="sel-camera"></select>
+            <div class="menu-group" role="group" aria-label="Program">
+              <span class="menu-group-label" aria-hidden="true">Program</span>
+              <button class="menu-item" data-menu="scene" aria-controls="panel-scene" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 12.5 9 5 9-5" /><path d="m3 17 9 5 9-5" /></svg>
+                <span class="menu-label">Scene</span>
+              </button>
+              <button class="menu-item" data-menu="audio" aria-controls="panel-audio" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v8M5 16v5M12 3v3M12 11v10M19 3v10M19 18v3" /><circle cx="5" cy="13.5" r="2.5" /><circle cx="12" cy="8.5" r="2.5" /><circle cx="19" cy="15.5" r="2.5" /></svg>
+                <span class="menu-label">Audio</span>
+              </button>
             </div>
-            <div class="stat-camera">
-              <div class="stat-subtitle">Camera &amp; avatar</div>
-              <div id="stats" class="stats">
-                <div>Model: <span id="stat-model">&#8212;</span></div>
-                <div>Avatar: <span id="stat-avatar">&#8212;</span></div>
-                <div>Camera FPS: <span id="stat-fps">&#8212;</span></div>
-                <div>Inference: <span id="stat-infer">&#8212;</span></div>
-                <div>Composite: <span id="stat-comp">&#8212;</span></div>
-                <div>Camera: <span id="stat-res">&#8212;</span></div>
-              </div>
+
+            <div class="menu-group" role="group" aria-label="Assistant">
+              <span class="menu-group-label" aria-hidden="true">Assistant</span>
+              <button class="menu-item" data-menu="chat" aria-controls="panel-chat" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" /><path d="M8 9h8M8 12.500h5" /></svg>
+                <span class="menu-label">Chat AI</span>
+              </button>
+              <button class="menu-item" data-menu="voice" aria-controls="panel-voice" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 19V5L7.5 9.500z" /><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.3 6a8.7 8.7 0 0 1 0 12" /></svg>
+                <span class="menu-label">Voice</span>
+              </button>
+            </div>
+
+            <div class="menu-group" role="group" aria-label="Output">
+              <span class="menu-group-label" aria-hidden="true">Output</span>
+              <button class="menu-item" data-menu="livestream" aria-controls="panel-livestream" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5" /><path d="M7.7 16.300a6 6 0 0 1 0-8.600M16.3 7.700a6 6 0 0 1 0 8.600M4.6 19.400a10.5 10.5 0 0 1 0-14.800M19.4 4.600a10.5 10.5 0 0 1 0 14.8" /></svg>
+                <span class="menu-label">Livestream</span>
+              </button>
+              <button class="menu-item" data-menu="monitor" aria-controls="panel-monitor" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12.500h4l3-8 5 15 3-7h4" /></svg>
+                <span class="menu-label">Monitor</span>
+              </button>
             </div>
           </div>
-        </details>
-        <details class="section" open>
-          <summary>Background &amp; Effect</summary>
-          <div class="section-body">
-            <div class="control">
-              <label for="sel-effect">Effect</label>
-              <select id="sel-effect">
-                <option value="replace" selected>Background replace</option>
-                <option value="blur">Background blur</option>
-                <option value="none">No effect</option>
-              </select>
-            </div>
 
-            <div class="control" id="bg-pick-control">
-              <label>Background image</label>
-              <button id="btn-pick-bg" class="secondary">Choose image&#8230;</button>
-              <div id="bg-preview" class="bg-preview" title="Background preview"></div>
-            </div>
-
-            <div class="control">
-              <label for="sel-filter">Camera filter</label>
-              <select id="sel-filter">
-                <option value="none" selected>None</option>
-                <option value="grayscale">Grayscale</option>
-                <option value="sepia">Sepia</option>
-                <option value="invert">Invert</option>
-                <option value="vibrant">Vibrant</option>
-                <option value="warm">Warm</option>
-                <option value="cool">Cool</option>
-                <option value="vintage">Vintage</option>
-              </select>
-            </div>
-
-            <div class="control">
-              <label for="chk-mirror">Mirror preview</label>
-              <input type="checkbox" id="chk-mirror" checked />
-            </div>
-
-            <div class="control">
-              <label for="rng-softness">Foreground softness</label>
-              <input type="range" id="rng-softness" min="0" max="100" value="35" />
-            </div>
-
-            <div class="control">
-              <label for="rng-threshold">Cutoff (keep more of body)</label>
-              <input type="range" id="rng-threshold" min="20" max="60" value="40" />
-            </div>
+          <div class="menu-foot">
+            <button id="btn-streaming" class="menu-item" title="Show only the Camera + Avatar program for screen sharing or OBS. Press Esc or F12 to come back.">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" /></svg>
+              <span class="menu-label">Clean view</span>
+              <span class="menu-key">F12</span>
+            </button>
+            <button id="btn-menu-toggle" class="menu-item menu-toggle" aria-controls="menu-panels" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+              <span id="menu-toggle-label" class="menu-label">Hide</span>
+            </button>
           </div>
-        </details>
-        <details class="section" open>
-          <summary>Avatar</summary>
-          <div class="section-body">
-            <div class="control">
-              <label>Motions</label>
-              <div class="btn-grid">
-                <button class="secondary" data-avatar-motion="Idle">Idle</button>
-                <button class="secondary" data-avatar-motion="Tap">Tap</button>
-                <button class="secondary" data-avatar-motion="Flick">Flick</button>
-                <button class="secondary" data-avatar-motion="FlickDown">Flick down</button>
-                <button class="secondary" data-avatar-motion="FlickUp">Flick up</button>
-                <button class="secondary" data-avatar-motion="Tap@Body">Tap body</button>
-                <button class="secondary" data-avatar-motion="Flick@Body">Flick body</button>
-              </div>
-              <p class="hint">Play a motion group on the avatar to preview it.</p>
-            </div>
-            <div class="control">
-              <label>Expressions</label>
-              <div class="btn-grid">
-                <button class="secondary" data-avatar-emotion="happy">Happy</button>
-                <button class="secondary" data-avatar-emotion="excited">Excited</button>
-                <button class="secondary" data-avatar-emotion="sad">Sad</button>
-                <button class="secondary" data-avatar-emotion="angry">Angry</button>
-                <button class="secondary" data-avatar-emotion="surprised">Surprised</button>
-                <button class="secondary" data-avatar-emotion="laughing">Laughing</button>
-                <button class="secondary" data-avatar-emotion="neutral">Neutral</button>
-              </div>
-              <p class="hint">
-                Preview the <code>[emotion]</code> tags the AI picks for replies. They also tune
-                Edge TTS delivery (rate/pitch/volume).
-              </p>
-            </div>
-          </div>
-        </details>
-        <details class="section" open>
-          <summary>Camera + Avatar Scene</summary>
-          <div class="section-body">
-            <div class="control">
-              <label for="sel-program-preset">Program output</label>
-              <select id="sel-program-preset">
-                <option value="1920x1080@60" selected>1920 &#215; 1080 @ 60 fps (Landscape 16:9)</option>
-                <option value="1080x1920@60">1080 &#215; 1920 @ 60 fps (Portrait 9:16)</option>
-                <option value="1280x720@60">1280 &#215; 720 @ 60 fps (Landscape 16:9)</option>
-                <option value="720x1280@60">720 &#215; 1280 @ 60 fps (Portrait 9:16)</option>
-              </select>
-              <p class="hint">Applies only to the Camera + Avatar preview and RTMPS output. The phone stays in its own preview.</p>
-            </div>
-            <div class="control">
-              <label>Scene presets (drag camera/avatar on the program preview to fine-tune)</label>
-              <div class="btn-grid">
-                <button id="btn-layout-camera" class="secondary">Avatar PiP</button>
-                <button id="btn-layout-reset" class="secondary">Reset layout</button>
-              </div>
-            </div>
-            <div class="control inline-checks">
-              <label><input type="checkbox" id="chk-layer-bg" checked /> Background</label>
-              <label><input type="checkbox" id="chk-layer-camera" checked /> Camera</label>
-              <label><input type="checkbox" id="chk-layer-avatar" checked /> Avatar</label>
-            </div>
-          </div>
-        </details>
-        <details class="section" data-no-persist-scope open>
-          <summary>Livestream (RTMPS)</summary>
-          <div class="section-body">
-            <div class="control">
-              <label for="sel-rtmp-preset">Platform preset</label>
-              <select id="sel-rtmp-preset" data-no-persist></select>
-              <p class="hint" id="studio-rtmp-note"></p>
-            </div>
-            <div class="control">
-              <label for="studio-rtmp-url">RTMPS server URL</label>
-              <input
-                type="text"
-                id="studio-rtmp-url"
-                data-no-persist
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="rtmps://ingest.example.com/live"
-              />
-            </div>
-            <div class="control">
-              <label for="studio-stream-key">Stream key (private &#8212; never logged or sent to chat/AI)</label>
-              <input
-                type="password"
-                id="studio-stream-key"
-                data-no-persist
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="Paste stream key"
-              />
-            </div>
-            <div class="control inline-checks">
-              <label><input type="checkbox" id="chk-remember-key" data-no-persist /> Remember key (OS encrypted)</label>
-            </div>
-            <div class="control">
-              <p class="hint" id="studio-key-status">Checking OS credential encryption&#8230;</p>
-              <button id="btn-forget-key" class="secondary">Forget saved key</button>
-            </div>
-            <div class="control">
-              <label for="sel-broadcast-bitrate">Video bitrate</label>
-              <select id="sel-broadcast-bitrate" data-no-persist>
-                <option value="3500">3500 kbps</option>
-                <option value="4500">4500 kbps</option>
-                <option value="6000" selected>6000 kbps (1080p60 target)</option>
-                <option value="8000">8000 kbps</option>
-                <option value="10000">10000 kbps</option>
-              </select>
-            </div>
-            <div class="control inline-checks">
-              <label>
-                <input type="checkbox" id="chk-allow-loopback-rtmp" data-no-persist />
-                Allow unencrypted rtmp:// on 127.0.0.1 only (local test)
-              </label>
-            </div>
-            <div class="control btn-row">
-              <button id="btn-go-live" class="primary">Go Live&#8230;</button>
-              <button id="btn-stop-live" class="danger-btn" disabled>Stop Broadcast</button>
-            </div>
-            <div class="control">
-              <div class="tts-status" id="studio-live-stats">State: idle</div>
-            </div>
-          </div>
-        </details>
-        <details class="section" open>
-          <summary>Streaming</summary>
-          <div class="section-body">
-            <div class="control">
-              <button id="btn-streaming" class="primary">Streaming mode</button>
-              <p class="hint">Hide private panels and size the window to the clean Camera + Avatar program output for OBS (Window Capture &#183; F12 toggles). Phone Preview is hidden in this mode.</p>
-            </div>
-          </div>
-        </details>
-        <details class="section" open>
-          <summary>Phone Capture (XiaScreen)</summary>
-          <div class="section-body">
-            <div class="control status-row">
-              <span id="studio-phone-badge" class="status-pill status-ready">READY</span>
-              <span role="status" id="studio-phone-detail" class="status-detail">Initializing local receiver&#8230;</span>
-            </div>
-            <div class="control phone-actions">
-              <button id="btn-phone-connect">Connect</button>
-              <button id="btn-phone-reconnect" class="secondary">Reconnect</button>
-              <button id="btn-phone-check" class="secondary">Check connection</button>
-              <button id="btn-phone-disconnect" class="secondary">Disconnect</button>
-            </div>
-            <div class="control">
-              <div class="stat-inline-note">Phone Preview is a separate view. It is never composited into the Camera + Avatar program or the RTMPS broadcast.</div>
-            </div>
+        </nav>
 
-            <details class="subsection">
-              <summary>USB Cable (Explicit AOA, No ADB)</summary>
-              <div class="control">
-                <label for="studio-usb-select">Target USB phone</label>
-                <select id="studio-usb-select" data-no-persist>
-                  <option value="">Wi-Fi / LAN only (no USB AOA)</option>
-                </select>
-                <p class="hint">
-                  Scan reads USB descriptors safely without switching unrelated devices. Select a specific bus:address to enable USB AOA.
-                </p>
+        <div id="menu-panels" hidden>
+          <div class="panel-scroll">
+            <!-- Sources -->
+            <section id="panel-android" class="menu-panel" aria-labelledby="panel-android-title" hidden>
+              <h2 id="panel-android-title">Android connection</h2>
+              <div class="control status-row">
+                <span id="studio-phone-badge" class="status-pill status-ready">Ready</span>
+                <span role="status" id="studio-phone-detail" class="status-detail">Initializing local receiver&#8230;</span>
               </div>
-              <div class="control btn-row">
-                <button id="btn-studio-usb-scan" class="secondary">Scan USB</button>
-                <button id="btn-studio-usb-apply" class="secondary">Apply target</button>
-              </div>
-            </details>
-
-            <details class="subsection" open>
-              <summary>Private Phone Pairing (TLS 1.3)</summary>
-              <div class="control">
-                <div id="studio-pair-qr" class="pair-qr-box"></div>
-              </div>
-              <div class="control">
-                <div class="tts-status">PC: <span id="studio-pair-fp">&#8212;</span></div>
-              </div>
-              <div class="control">
-                <div class="tts-status">Manual: <span id="studio-pair-manual">&#8212;</span></div>
-              </div>
-              <div class="control btn-row">
-                <button id="btn-pair-new" class="secondary">New invitation</button>
-                <button id="btn-pair-refresh" class="secondary">Refresh</button>
+              <div class="control phone-actions">
+                <button id="btn-phone-connect" class="primary">Connect</button>
+                <button id="btn-phone-reconnect" class="secondary">Reconnect</button>
+                <button id="btn-phone-check" class="secondary">Check connection</button>
+                <button id="btn-phone-disconnect" class="secondary">Disconnect</button>
               </div>
               <div id="studio-pair-pending" class="pair-list"></div>
+              <div class="tts-status stat-phone-meta" id="studio-phone-meta">Waiting for phone video</div>
+              <p class="hint">The phone has its own preview. It is never added to the Camera + Avatar program or the livestream.</p>
+
+              <details class="subsection">
+                <summary>Pair a new phone</summary>
+                <div class="control">
+                  <div id="studio-pair-qr" class="pair-qr-box"></div>
+                </div>
+                <div class="control">
+                  <div class="tts-status">PC: <span id="studio-pair-fp">&#8212;</span></div>
+                </div>
+                <div class="control">
+                  <div class="tts-status">Manual: <span id="studio-pair-manual">&#8212;</span></div>
+                </div>
+                <div class="control btn-row">
+                  <button id="btn-pair-new" class="secondary">New invitation</button>
+                  <button id="btn-pair-refresh" class="secondary">Refresh</button>
+                </div>
+              </details>
+
+              <details class="subsection">
+                <summary>USB cable</summary>
+                <div class="control">
+                  <label for="studio-usb-select">Target USB phone</label>
+                  <select id="studio-usb-select" data-no-persist>
+                    <option value="">Wi-Fi / LAN only (no USB AOA)</option>
+                  </select>
+                  <p class="hint">
+                    No ADB needed. Scanning only reads USB descriptors; other devices are never switched.
+                    Pick a phone, then apply it.
+                  </p>
+                </div>
+                <div class="control btn-row">
+                  <button id="btn-studio-usb-scan" class="secondary">Scan USB</button>
+                  <button id="btn-studio-usb-apply" class="secondary">Apply target</button>
+                </div>
+              </details>
+
+              <h3>Paired phones</h3>
+              <div id="studio-pair-devices" class="pair-list"></div>
+            </section>
+
+            <section id="panel-camera" class="menu-panel" aria-labelledby="panel-camera-title" hidden>
+              <h2 id="panel-camera-title">Camera</h2>
+              <div id="placeholder" class="placeholder">
+                <p>Camera off</p>
+                <button id="btn-start" class="primary">Start camera</button>
+              </div>
               <div class="control">
-                <label>Paired phones</label>
-                <div id="studio-pair-devices" class="pair-list"></div>
-              </div>
-            </details>
-          </div>
-        </details>
-        <details class="section">
-          <summary>Audio Mixer</summary>
-          <div class="section-body">
-            <p class="hint">Program audio for the Camera + Avatar broadcast. Phone preview audio is local-only and never mixed into RTMPS.</p>
-            <div class="mixer-row">
-              <div class="mixer-head">
-                <span>Microphone</span>
-                <span class="mixer-checks">
-                  <label><input type="checkbox" id="chk-mute-mic" checked /> Mute</label>
-                  <label><input type="checkbox" id="chk-mon-mic" /> Mon</label>
-                </span>
+                <button id="btn-camera-toggle" class="secondary">Stop camera</button>
+                <p class="hint">Turning the camera off does not stop the phone or the avatar.</p>
               </div>
               <div class="control">
-                <button id="btn-studio-mic" class="secondary">Enable mic</button>
+                <label for="sel-camera">Device</label>
+                <select id="sel-camera"></select>
               </div>
-              <input type="range" id="rng-mix-mic" min="0" max="150" value="100" />
-              <div class="meter-track"><div id="meter-mic" class="meter-fill"></div></div>
-            </div>
-
-            <div class="mixer-row">
-              <div class="mixer-head">
-                <span>AI / TTS voice</span>
-                <span class="mixer-checks">
-                  <label><input type="checkbox" id="chk-mute-tts" /> Mute</label>
-                  <label><input type="checkbox" id="chk-mon-tts" checked /> Mon</label>
-                </span>
-              </div>
-              <input type="range" id="rng-mix-tts" min="0" max="150" value="100" />
-              <div class="meter-track"><div id="meter-tts" class="meter-fill"></div></div>
-            </div>
-
-            <div class="mixer-row">
-              <div class="mixer-head">
-                <span>Master output</span>
-                <span class="mixer-checks">
-                  <label><input type="checkbox" id="chk-mute-master" /> Mute</label>
-                </span>
-              </div>
-              <input type="range" id="rng-mix-master" min="0" max="150" value="100" />
-              <div class="meter-track"><div id="meter-master" class="meter-fill"></div></div>
-            </div>
-          </div>
-        </details>
-        <details class="section">
-          <summary>Live chat AI</summary>
-          <div class="section-body">
-            <div class="control">
-              <label for="chk-chat-auto">Auto-reply with AI</label>
-              <input type="checkbox" id="chk-chat-auto" />
-              <p class="hint">
-                Each new TikTok LIVE comment goes to gemma via llama.cpp, then to TTS. Reply speed
-                follows the speech engine: online (Edge TTS) is ~1&#8211;3 s, local is tens of
-                seconds per reply, so only the newest comments are answered &#8212; the rest are
-                skipped on purpose.
-              </p>
-            </div>
-
-            <div class="control">
-              <label for="chat-persona">Persona / system prompt</label>
-              <textarea id="chat-persona" rows="3"></textarea>
-            </div>
-
-            <div class="control">
-              <label for="llm-url">llama.cpp server</label>
-              <input type="text" id="llm-url" spellcheck="false" value="http://127.0.0.1:8080" />
-            </div>
-            <div class="control">
-              <label for="llm-model">Model</label>
-              <input type="text" id="llm-model" spellcheck="false" value="gemma-4-E4B-it-Q4_K_M" />
-            </div>
-            <div class="control btn-row">
-              <button id="btn-llm-test" class="secondary">Test model</button>
-              <button id="btn-chat-stop" class="secondary">Stop replies</button>
-            </div>
-
-            <div class="control">
-              <label for="rng-llm-temp">Creativity <span id="llm-temp-val">0.70</span></label>
-              <input type="range" id="rng-llm-temp" min="0" max="140" value="70" />
-            </div>
-            <div class="control">
-              <label for="rng-reply-chars">Reply length <span id="reply-chars-val">140</span> chars</label>
-              <input type="range" id="rng-reply-chars" min="60" max="400" step="20" value="140" />
-            </div>
-            <div class="control">
-              <label for="rng-cooldown">Per-viewer cooldown <span id="cooldown-val">20</span> s</label>
-              <input type="range" id="rng-cooldown" min="0" max="120" step="5" value="20" />
-            </div>
-            <div class="control">
-              <label for="rng-max-age">Skip comments older than <span id="max-age-val">90</span> s</label>
-              <input type="range" id="rng-max-age" min="20" max="300" step="10" value="90" />
-            </div>
-            <div class="control">
-              <label for="chat-ignore">Never reply to (comma separated)</label>
-              <input type="text" id="chat-ignore" spellcheck="false" placeholder="myusername, botname" />
-            </div>
-
-            <details class="subsection">
-              <summary>TikTok LIVE (free relay)</summary>
               <div class="control">
-                <label for="chk-tiktok-enable">Enable TikTok source</label>
-                <input type="checkbox" id="chk-tiktok-enable" />
+                <label for="sel-resolution">Resolution</label>
+                <select id="sel-resolution">
+                  <option value="640x360">640 x 360</option>
+                  <option value="1280x720">1280 x 720</option>
+                  <option value="1920x1080" selected>1920 x 1080</option>
+                </select>
+              </div>
+              <div class="control">
+                <label for="sel-filter">Color filter</label>
+                <select id="sel-filter">
+                  <option value="none" selected>None</option>
+                  <option value="grayscale">Grayscale</option>
+                  <option value="sepia">Sepia</option>
+                  <option value="invert">Invert</option>
+                  <option value="vibrant">Vibrant</option>
+                  <option value="warm">Warm</option>
+                  <option value="cool">Cool</option>
+                  <option value="vintage">Vintage</option>
+                </select>
+              </div>
+              <div class="control inline-checks">
+                <label><input type="checkbox" id="chk-mirror" checked /> Mirror preview</label>
+              </div>
+
+              <h3>Background</h3>
+              <div class="control">
+                <label for="sel-effect">Effect</label>
+                <select id="sel-effect">
+                  <option value="replace" selected>Background replace</option>
+                  <option value="blur">Background blur</option>
+                  <option value="none">No effect</option>
+                </select>
+              </div>
+              <div class="control" id="bg-pick-control">
+                <label>Background image</label>
+                <button id="btn-pick-bg" class="secondary">Choose image&#8230;</button>
+                <div id="bg-preview" class="bg-preview" title="Background preview"></div>
+              </div>
+              <div class="control">
+                <label for="rng-softness">Foreground softness</label>
+                <input type="range" id="rng-softness" min="0" max="100" value="35" />
+              </div>
+              <div class="control">
+                <label for="rng-threshold">Cutoff (keep more of body)</label>
+                <input type="range" id="rng-threshold" min="20" max="60" value="40" />
+              </div>
+            </section>
+
+            <section id="panel-avatar" class="menu-panel" aria-labelledby="panel-avatar-title" hidden>
+              <h2 id="panel-avatar-title">Avatar</h2>
+              <h3>Motions</h3>
+              <div class="control">
+                <div class="btn-grid">
+                  <button class="secondary" data-avatar-motion="Idle">Idle</button>
+                  <button class="secondary" data-avatar-motion="Tap">Tap</button>
+                  <button class="secondary" data-avatar-motion="Flick">Flick</button>
+                  <button class="secondary" data-avatar-motion="FlickDown">Flick down</button>
+                  <button class="secondary" data-avatar-motion="FlickUp">Flick up</button>
+                  <button class="secondary" data-avatar-motion="Tap@Body">Tap body</button>
+                  <button class="secondary" data-avatar-motion="Flick@Body">Flick body</button>
+                </div>
+              </div>
+              <h3>Expressions</h3>
+              <div class="control">
+                <div class="btn-grid">
+                  <button class="secondary" data-avatar-emotion="happy">Happy</button>
+                  <button class="secondary" data-avatar-emotion="excited">Excited</button>
+                  <button class="secondary" data-avatar-emotion="sad">Sad</button>
+                  <button class="secondary" data-avatar-emotion="angry">Angry</button>
+                  <button class="secondary" data-avatar-emotion="surprised">Surprised</button>
+                  <button class="secondary" data-avatar-emotion="laughing">Laughing</button>
+                  <button class="secondary" data-avatar-emotion="neutral">Neutral</button>
+                </div>
                 <p class="hint">
-                  Real-time comments via the free Tik.Tools relay &#8212; no sign server, no docked
-                  browser, TikTok never sees your IP. Requires your username and a free Tik.Tools API key.
+                  Chat AI picks one of these for each reply. It also changes how the Edge voice sounds.
                 </p>
               </div>
-              <div class="control">
-                <label for="tiktok-username">TikTok username</label>
-                <input type="text" id="tiktok-username" spellcheck="false" placeholder="yourusername" />
-              </div>
-              <div class="control">
-                <label for="tiktok-sign-key">Tik.Tools API key</label>
-                <input
-                  type="password"
-                  id="tiktok-sign-key"
-                  spellcheck="false"
-                  autocomplete="off"
-                  placeholder="get a free key at tik.tools"
-                />
-              </div>
-              <div class="tts-status">TikTok: <span id="stat-tiktok">&mdash;</span></div>
-            </details>
+            </section>
 
-            <div class="control">
-              <div class="tts-status">AI: <span id="stat-chat-llm">&mdash;</span></div>
-            </div>
-            <div class="control">
-              <label>Feed</label>
-              <div id="chat-feed" class="chat-feed"></div>
-            </div>
-          </div>
-        </details>
-        <details class="section">
-          <summary>Speech (Indonesian TTS)</summary>
-          <div class="section-body">
-            <div class="control">
-              <label for="sel-tts-engine">Speech engine</label>
+            <!-- Program -->
+            <section id="panel-scene" class="menu-panel" aria-labelledby="panel-scene-title" hidden>
+              <h2 id="panel-scene-title">Scene</h2>
+              <div class="control">
+                <label for="sel-program-preset">Program output</label>
+                <select id="sel-program-preset">
+                  <option value="1920x1080@60" selected>1920 &#215; 1080 @ 60 fps (Landscape 16:9)</option>
+                  <option value="1080x1920@60">1080 &#215; 1920 @ 60 fps (Portrait 9:16)</option>
+                  <option value="1280x720@60">1280 &#215; 720 @ 60 fps (Landscape 16:9)</option>
+                  <option value="720x1280@60">720 &#215; 1280 @ 60 fps (Portrait 9:16)</option>
+                </select>
+                <p class="hint">Sets the size of the Camera + Avatar preview and the livestream.</p>
+              </div>
+              <h3>Layers</h3>
+              <div class="control inline-checks">
+                <label><input type="checkbox" id="chk-layer-bg" checked /> Background</label>
+                <label><input type="checkbox" id="chk-layer-camera" checked /> Camera</label>
+                <label><input type="checkbox" id="chk-layer-avatar" checked /> Avatar</label>
+              </div>
+              <h3>Layout</h3>
+              <div class="control">
+                <div class="btn-grid">
+                  <button id="btn-layout-camera" class="secondary">Avatar PiP</button>
+                  <button id="btn-layout-reset" class="secondary">Reset layout</button>
+                </div>
+                <p class="hint">Drag the camera or avatar on the preview to fine-tune.</p>
+              </div>
+            </section>
+
+            <section id="panel-audio" class="menu-panel" aria-labelledby="panel-audio-title" hidden>
+              <h2 id="panel-audio-title">Audio mixer</h2>
+              <div class="mixer-row">
+                <div class="mixer-head">
+                  <span>Microphone</span>
+                  <span class="mixer-checks">
+                    <label><input type="checkbox" id="chk-mute-mic" checked /> Mute</label>
+                    <label><input type="checkbox" id="chk-mon-mic" /> Monitor</label>
+                  </span>
+                </div>
+                <div class="control">
+                  <button id="btn-studio-mic" class="secondary">Enable mic</button>
+                </div>
+                <input type="range" id="rng-mix-mic" min="0" max="150" value="100" aria-label="Microphone volume" />
+                <div class="meter-track"><div id="meter-mic" class="meter-fill"></div></div>
+              </div>
+
+              <div class="mixer-row">
+                <div class="mixer-head">
+                  <span>AI voice</span>
+                  <span class="mixer-checks">
+                    <label><input type="checkbox" id="chk-mute-tts" /> Mute</label>
+                    <label><input type="checkbox" id="chk-mon-tts" checked /> Monitor</label>
+                  </span>
+                </div>
+                <input type="range" id="rng-mix-tts" min="0" max="150" value="100" aria-label="AI voice volume" />
+                <div class="meter-track"><div id="meter-tts" class="meter-fill"></div></div>
+              </div>
+
+              <div class="mixer-row">
+                <div class="mixer-head">
+                  <span>Master output</span>
+                  <span class="mixer-checks">
+                    <label><input type="checkbox" id="chk-mute-master" /> Mute</label>
+                  </span>
+                </div>
+                <input type="range" id="rng-mix-master" min="0" max="150" value="100" aria-label="Master volume" />
+                <div class="meter-track"><div id="meter-master" class="meter-fill"></div></div>
+              </div>
+              <p class="hint">This is what the livestream hears. Phone audio is never mixed in.</p>
+            </section>
+
+            <!-- Assistant -->
+            <section id="panel-chat" class="menu-panel" aria-labelledby="panel-chat-title" hidden>
+              <h2 id="panel-chat-title">Chat AI</h2>
+              <div class="control inline-checks">
+                <label><input type="checkbox" id="chk-chat-auto" /> Auto-reply to live comments</label>
+              </div>
+              <div class="control">
+                <div class="tts-status">AI: <span id="stat-chat-llm">&mdash;</span></div>
+              </div>
+              <div class="control">
+                <div id="chat-feed" class="chat-feed" aria-label="Comment feed"></div>
+              </div>
+              <div class="control btn-row">
+                <button id="btn-llm-test" class="secondary">Test model</button>
+                <button id="btn-chat-stop" class="secondary">Stop replies</button>
+              </div>
+
+              <details class="subsection">
+                <summary>TikTok LIVE source</summary>
+                <div class="control inline-checks">
+                  <label><input type="checkbox" id="chk-tiktok-enable" /> Read TikTok comments</label>
+                </div>
+                <div class="control">
+                  <label for="tiktok-username">TikTok username</label>
+                  <input type="text" id="tiktok-username" spellcheck="false" placeholder="yourusername" />
+                </div>
+                <div class="control">
+                  <label for="tiktok-sign-key">Tik.Tools API key</label>
+                  <input
+                    type="password"
+                    id="tiktok-sign-key"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="get a free key at tik.tools"
+                  />
+                  <p class="hint">Comments arrive through the free Tik.Tools relay, so TikTok never sees your IP.</p>
+                </div>
+                <div class="tts-status">TikTok: <span id="stat-tiktok">&mdash;</span></div>
+              </details>
+
+              <h3>Reply behavior</h3>
+              <div class="control">
+                <label for="chat-persona">Persona / system prompt</label>
+                <textarea id="chat-persona" rows="3"></textarea>
+              </div>
+              <div class="control">
+                <label for="rng-llm-temp">Creativity <span id="llm-temp-val">0.70</span></label>
+                <input type="range" id="rng-llm-temp" min="0" max="140" value="70" />
+              </div>
+              <div class="control">
+                <label for="rng-reply-chars">Reply length <span id="reply-chars-val">140</span> chars</label>
+                <input type="range" id="rng-reply-chars" min="60" max="400" step="20" value="140" />
+              </div>
+              <div class="control">
+                <label for="rng-cooldown">Per-viewer cooldown <span id="cooldown-val">20</span> s</label>
+                <input type="range" id="rng-cooldown" min="0" max="120" step="5" value="20" />
+              </div>
+              <div class="control">
+                <label for="rng-max-age">Skip comments older than <span id="max-age-val">90</span> s</label>
+                <input type="range" id="rng-max-age" min="20" max="300" step="10" value="90" />
+                <p class="hint">Only the newest comments are answered. Edge voice replies take about 1&#8211;3 s; the local voice takes tens of seconds.</p>
+              </div>
+              <div class="control">
+                <label for="chat-ignore">Never reply to (comma separated)</label>
+                <input type="text" id="chat-ignore" spellcheck="false" placeholder="myusername, botname" />
+              </div>
+
+              <h3>Model</h3>
+              <div class="control">
+                <label for="llm-url">llama.cpp server</label>
+                <input type="text" id="llm-url" spellcheck="false" value="http://127.0.0.1:8080" />
+              </div>
+              <div class="control">
+                <label for="llm-model">Model name</label>
+                <input type="text" id="llm-model" spellcheck="false" value="gemma-4-E4B-it-Q4_K_M" />
+              </div>
+            </section>
+
+            <section id="panel-voice" class="menu-panel" aria-labelledby="panel-voice-title" hidden>
+              <h2 id="panel-voice-title">Voice</h2>
+              <div class="control">
+                <label for="sel-tts-engine">Speech engine</label>
                 <select id="sel-tts-engine">
                   <option value="online">Edge TTS (online, free unlimited)</option>
                   <option value="local" selected>Local F5 (offline)</option>
                 </select>
-              <p class="hint" id="tts-engine-hint">
-                Online uses Microsoft Edge's neural voices (~1&#8211;3 s per reply, free &amp;
-                unlimited, needs internet). Local runs F5-TTS ONNX on this machine (slow, no
-                internet needed).
-              </p>
-            </div>
-            <div class="control">
-              <label for="sel-edge-voice">Edge voice</label>
-              <select id="sel-edge-voice">
-                <option value="id-ID-GadisNeural" selected>Indonesian &#8211; Gadis (female)</option>
-                <option value="id-ID-ArdiNeural">Indonesian &#8211; Ardi (male)</option>
-                <option value="en-US-AriaNeural">English US &#8211; Aria (female)</option>
-                <option value="en-US-GuyNeural">English US &#8211; Guy (male)</option>
-                <option value="en-GB-SoniaNeural">English UK &#8211; Sonia (female)</option>
-                <option value="en-GB-RyanNeural">English UK &#8211; Ryan (male)</option>
-                <option value="vi-VN-HoaiMyNeural">Vietnamese &#8211; Hoai My (female)</option>
-                <option value="ja-JP-NanamiNeural">Japanese &#8211; Nanami (female)</option>
-                <option value="ko-KR-SunHiNeural">Korean &#8211; SunHi (female)</option>
-                <option value="zh-CN-XiaoxiaoNeural">Chinese &#8211; Xiaoxiao (female)</option>
-              </select>
-              <p class="hint">
-                Each Edge voice speaks one language (no auto-detect like Fish had). Pick the one
-                matching your stream.
-              </p>
-            </div>
-            <div class="control">
-              <label for="tts-text">Text</label>
-              <textarea id="tts-text" rows="3" placeholder="Ketik teks Bahasa Indonesia di sini…">Halo, saya adalah asisten virtual Anda.</textarea>
-            </div>
-            <div class="control">
-              <label for="rng-tts-speed">Speed <span id="tts-speed-val">1.00</span>&times;</label>
-              <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
-            </div>
-            <div class="control">
-              <label for="rng-tts-steps">Quality <span id="tts-steps-val">32</span> steps (local only)</label>
-              <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="32" />
-            </div>
-            <div class="control tts-buttons">
-              <button id="btn-tts-speak" class="primary">Speak</button>
-              <button id="btn-tts-stop" class="secondary">Stop</button>
-            </div>
-            <div class="control">
-              <div class="tts-status">Status: <span id="stat-tts-status">&mdash;</span></div>
-            </div>
+                <p class="hint" id="tts-engine-hint">
+                  Edge takes about 1&#8211;3 s per reply and needs internet. Local runs on this PC and is much slower.
+                </p>
+              </div>
+              <div class="control">
+                <label for="sel-edge-voice">Edge voice</label>
+                <select id="sel-edge-voice">
+                  <option value="id-ID-GadisNeural" selected>Indonesian &#8211; Gadis (female)</option>
+                  <option value="id-ID-ArdiNeural">Indonesian &#8211; Ardi (male)</option>
+                  <option value="en-US-AriaNeural">English US &#8211; Aria (female)</option>
+                  <option value="en-US-GuyNeural">English US &#8211; Guy (male)</option>
+                  <option value="en-GB-SoniaNeural">English UK &#8211; Sonia (female)</option>
+                  <option value="en-GB-RyanNeural">English UK &#8211; Ryan (male)</option>
+                  <option value="vi-VN-HoaiMyNeural">Vietnamese &#8211; Hoai My (female)</option>
+                  <option value="ja-JP-NanamiNeural">Japanese &#8211; Nanami (female)</option>
+                  <option value="ko-KR-SunHiNeural">Korean &#8211; SunHi (female)</option>
+                  <option value="zh-CN-XiaoxiaoNeural">Chinese &#8211; Xiaoxiao (female)</option>
+                </select>
+                <p class="hint">Each voice speaks one language. Pick the one that matches your stream.</p>
+              </div>
+              <div class="control">
+                <label for="rng-tts-speed">Speed <span id="tts-speed-val">1.00</span>&times;</label>
+                <input type="range" id="rng-tts-speed" min="50" max="200" value="100" />
+              </div>
+              <div class="control">
+                <label for="rng-tts-steps">Quality <span id="tts-steps-val">32</span> steps (local only)</label>
+                <input type="range" id="rng-tts-steps" min="4" max="32" step="4" value="32" />
+              </div>
+
+              <h3>Try it</h3>
+              <div class="control">
+                <label for="tts-text">Text</label>
+                <textarea id="tts-text" rows="3" placeholder="Ketik teks Bahasa Indonesia di sini…">Halo, saya adalah asisten virtual Anda.</textarea>
+              </div>
+              <div class="control tts-buttons">
+                <button id="btn-tts-speak" class="primary">Speak</button>
+                <button id="btn-tts-stop" class="secondary">Stop</button>
+              </div>
+              <div class="control">
+                <div class="tts-status">Status: <span id="stat-tts-status">&mdash;</span></div>
+              </div>
+            </section>
+
+            <!-- Output -->
+            <section id="panel-livestream" class="menu-panel" aria-labelledby="panel-livestream-title" data-no-persist-scope hidden>
+              <h2 id="panel-livestream-title">Livestream</h2>
+              <div class="control btn-row">
+                <button id="btn-go-live" class="primary">Go Live&#8230;</button>
+                <button id="btn-stop-live" class="danger-btn" disabled>Stop Broadcast</button>
+              </div>
+              <div class="control">
+                <div class="tts-status" id="studio-live-stats">State: idle</div>
+              </div>
+
+              <h3>Destination</h3>
+              <div class="control">
+                <label for="sel-rtmp-preset">Platform preset</label>
+                <select id="sel-rtmp-preset" data-no-persist></select>
+                <p class="hint" id="studio-rtmp-note"></p>
+              </div>
+              <div class="control">
+                <label for="studio-rtmp-url">RTMPS server URL</label>
+                <input
+                  type="text"
+                  id="studio-rtmp-url"
+                  data-no-persist
+                  spellcheck="false"
+                  autocomplete="off"
+                  placeholder="rtmps://ingest.example.com/live"
+                />
+              </div>
+              <div class="control">
+                <label for="studio-stream-key">Stream key (private &#8212; never logged or sent to chat/AI)</label>
+                <input
+                  type="password"
+                  id="studio-stream-key"
+                  data-no-persist
+                  spellcheck="false"
+                  autocomplete="off"
+                  placeholder="Paste stream key"
+                />
+              </div>
+              <div class="control inline-checks">
+                <label><input type="checkbox" id="chk-remember-key" data-no-persist /> Remember key (OS encrypted)</label>
+              </div>
+              <div class="control">
+                <p class="hint" id="studio-key-status">Checking OS credential encryption&#8230;</p>
+                <button id="btn-forget-key" class="secondary">Forget saved key</button>
+              </div>
+
+              <h3>Quality</h3>
+              <div class="control">
+                <label for="sel-broadcast-bitrate">Video bitrate</label>
+                <select id="sel-broadcast-bitrate" data-no-persist>
+                  <option value="3500">3500 kbps</option>
+                  <option value="4500">4500 kbps</option>
+                  <option value="6000" selected>6000 kbps (1080p60 target)</option>
+                  <option value="8000">8000 kbps</option>
+                  <option value="10000">10000 kbps</option>
+                </select>
+              </div>
+              <div class="control inline-checks">
+                <label>
+                  <input type="checkbox" id="chk-allow-loopback-rtmp" data-no-persist />
+                  Allow unencrypted rtmp:// on 127.0.0.1 only (local test)
+                </label>
+              </div>
+            </section>
+
+            <section id="panel-monitor" class="menu-panel" aria-labelledby="panel-monitor-title" hidden>
+              <h2 id="panel-monitor-title">Studio monitor</h2>
+              <div class="stat-hero">
+                <div class="stat-card" id="stat-card-program">
+                  <div class="stat-label" id="stat-program-label">Preview FPS</div>
+                  <div class="stat-big">
+                    <span id="stat-program-fps">&#8212;</span>
+                    <span class="stat-unit">fps</span>
+                  </div>
+                  <div class="stat-meter"><div id="stat-program-meter" class="stat-meter-fill"></div></div>
+                  <div class="stat-caption" id="stat-program-caption">Checking studio helper&#8230;</div>
+                </div>
+                <div class="stat-card" id="stat-card-phone">
+                  <div class="stat-label">Phone FPS</div>
+                  <div class="stat-big">
+                    <span id="stat-phone-fps">&#8212;</span>
+                    <span class="stat-unit">fps</span>
+                  </div>
+                  <div class="stat-meter"><div id="stat-phone-meter" class="stat-meter-fill"></div></div>
+                  <div class="stat-caption" id="stat-phone-caption">Offline</div>
+                </div>
+              </div>
+              <div class="stat-meta">
+                <div class="stat-meta-row">
+                  <span class="stat-meta-label">Program output</span>
+                  <span id="stat-program-res" class="stat-meta-value">&#8212;</span>
+                </div>
+                <div class="stat-meta-row">
+                  <span class="stat-meta-label">Compositor</span>
+                  <span id="stat-compositor" class="stat-meta-value">&#8212;</span>
+                </div>
+              </div>
+              <div class="stat-pipeline" id="studio-pipeline-meta">Checking native studio helper&#8230;</div>
+
+              <h3>Camera and avatar</h3>
+              <div id="stats" class="stat-meta">
+                <div class="stat-meta-row"><span class="stat-meta-label">Camera</span><span id="stat-res" class="stat-meta-value">&#8212;</span></div>
+                <div class="stat-meta-row"><span class="stat-meta-label">Camera FPS</span><span id="stat-fps" class="stat-meta-value">&#8212;</span></div>
+                <div class="stat-meta-row"><span class="stat-meta-label">Background model</span><span id="stat-model" class="stat-meta-value">&#8212;</span></div>
+                <div class="stat-meta-row"><span class="stat-meta-label">Inference</span><span id="stat-infer" class="stat-meta-value">&#8212;</span></div>
+                <div class="stat-meta-row"><span class="stat-meta-label">Composite</span><span id="stat-comp" class="stat-meta-value">&#8212;</span></div>
+                <div class="stat-meta-row"><span class="stat-meta-label">Avatar</span><span id="stat-avatar" class="stat-meta-value">&#8212;</span></div>
+              </div>
+            </section>
           </div>
-        </details>
 
-        <div id="error" class="error hidden"></div>
+          <div id="error-box" class="error hidden" role="alert">
+            <div id="error"></div>
+            <button id="btn-error-dismiss" class="secondary">Dismiss</button>
+          </div>
+        </div>
 
-        <div id="studio-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div id="studio-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="studio-confirm-title">
           <div class="modal-card">
-            <h3>Confirm Go Live</h3>
+            <h3 id="studio-confirm-title">Confirm Go Live</h3>
             <pre id="studio-confirm-summary" class="modal-summary"></pre>
             <div class="btn-row">
               <button id="btn-confirm-cancel" class="secondary">Cancel</button>

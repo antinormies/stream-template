@@ -19,6 +19,7 @@ import {
   type StudioStats
 } from '@shared/studio-protocol'
 import { PreviewTransform, type NormalizedRect } from './view'
+import type { MenuStatus } from './side-menu'
 
 export interface StudioClientDeps {
   stage: HTMLElement
@@ -34,6 +35,7 @@ export interface StudioClientDeps {
   getBackgroundImage: () => HTMLImageElement | null
   isAvatarReady: () => boolean
   onError: (message: string | null) => void
+  onMenuStatus: (menu: 'android' | 'audio', status: MenuStatus, label: string) => void
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -111,6 +113,7 @@ export class StudioClient {
   private readonly listenerActions: ListenerAction[] = ['connect', 'reconnect', 'check', 'disconnect']
   private listenerBusy = false
   private receiverState: PhoneReceiverStatus['state'] = 'ready'
+  private pendingPairs = 0
   private readonly phoneBadge = $('studio-phone-badge')
   private readonly phoneDetail = $('studio-phone-detail')
   private readonly phoneMeta = $('studio-phone-meta')
@@ -764,10 +767,33 @@ export class StudioClient {
     }
   }
 
+  private updateAndroidMenu(): void {
+    if (this.pendingPairs > 0) {
+      this.deps.onMenuStatus('android', 'attention', 'A phone is waiting for approval')
+      return
+    }
+    switch (this.receiverState) {
+      case 'live':
+        this.deps.onMenuStatus('android', 'on', 'Phone live')
+        break
+      case 'connecting':
+      case 'reconnecting':
+        this.deps.onMenuStatus('android', 'busy', 'Connecting to the phone')
+        break
+      case 'error':
+      case 'unavailable':
+        this.deps.onMenuStatus('android', 'error', 'Phone receiver unavailable')
+        break
+      default:
+        this.deps.onMenuStatus('android', 'off', '')
+    }
+  }
+
   private applyReceiverStatus(status: PhoneReceiverStatus): void {
     this.receiverState = status.state
     this.updateListenerButtons()
-    this.phoneBadge.textContent = status.state.toUpperCase()
+    this.updateAndroidMenu()
+    this.phoneBadge.textContent = status.state.replace(/^./, (c) => c.toUpperCase())
     this.phoneBadge.className = `status-pill status-${status.state}`
     const phone = status.deviceName && (status.state === 'live' || status.state === 'connecting')
       ? `${status.deviceName}${status.transport ? ` (${status.transport})` : ''}`
@@ -1156,6 +1182,7 @@ export class StudioClient {
       this.mixer.mic.muted = false
       this.pushMixer()
       this.btnMicToggle.textContent = 'Stop mic'
+      this.deps.onMenuStatus('audio', 'on', 'Microphone on')
     } catch (err) {
       this.deps.onError(`Could not open microphone: ${err instanceof Error ? err.message : String(err)}`)
       this.stopMic()
@@ -1179,6 +1206,7 @@ export class StudioClient {
     this.mixer.mic.muted = true
     this.pushMixer()
     this.btnMicToggle.textContent = 'Enable mic'
+    this.deps.onMenuStatus('audio', 'off', '')
   }
 
   // ---------- USB AOA & Pairing UI ----------
@@ -1234,6 +1262,8 @@ export class StudioClient {
     this.pairQrBox.replaceChildren()
     this.pairPending.replaceChildren()
     this.pairDevices.replaceChildren()
+    this.pendingPairs = state.available ? state.pending.length : 0
+    this.updateAndroidMenu()
 
     if (!state.available) {
       const msg = document.createElement('div')

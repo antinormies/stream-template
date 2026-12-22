@@ -31,6 +31,14 @@ function shouldSkipPersistence(el: HTMLElement): boolean {
   return false
 }
 
+/** Sliders draw their filled part from --fill, which CSS cannot read from the value. */
+function paintSlider(el: HTMLInputElement): void {
+  const min = Number(el.min || 0)
+  const max = Number(el.max || 100)
+  const ratio = max > min ? (el.valueAsNumber - min) / (max - min) : 0
+  el.style.setProperty('--fill', `${ratio * 100}%`)
+}
+
 /** Applies every saved value to its element. Idempotent; call as elements appear. */
 export function restoreSettings(): void {
   const saved = read()
@@ -56,6 +64,7 @@ export function restoreSettings(): void {
   if (cleaned) {
     write(saved)
   }
+  document.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach(paintSlider)
 }
 
 /** Persists a single element's value immediately. */
@@ -74,6 +83,7 @@ export function getSetting(id: string): string | null {
 export function bindSettingsPersistence(): void {
   const handler = (e: Event): void => {
     const el = e.target as HTMLElement | null
+    if (el instanceof HTMLInputElement && el.type === 'range') paintSlider(el)
     if (!el || !el.id || shouldSkipPersistence(el)) return
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {
       saveSetting(el.id, el.checked)

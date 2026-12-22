@@ -295,6 +295,49 @@ test('index.html marks stream key and RTMPS fields non-persistent', () => {
   assert.match(html, /data-no-persist-scope/)
 })
 
+/** Splits the side menu markup into its panels: menu id -> panel HTML. */
+function readMenuPanels(html: string): Map<string, string> {
+  const panels = new Map<string, string>()
+  for (const m of html.matchAll(/<section id="panel-([a-z]+)" class="menu-panel"[\s\S]*?<\/section>/g)) {
+    panels.set(m[1], m[0])
+  }
+  return panels
+}
+
+test('side menu gives every item exactly one closed panel', () => {
+  const html = readFileSync(resolve('src/renderer/index.html'), 'utf8')
+  const items = [...html.matchAll(/data-menu="([a-z]+)" aria-controls="panel-([a-z]+)"/g)]
+  assert.ok(items.length > 0)
+  for (const [, id, target] of items) assert.equal(target, id)
+  const panels = readMenuPanels(html)
+  assert.deepEqual([...panels.keys()].sort(), items.map((m) => m[1]).sort())
+  for (const panel of panels.values()) assert.match(panel, /^<section [^>]*\bhidden>/)
+})
+
+test('all Android connection controls live in the Android menu and pairing details start closed', () => {
+  const html = readFileSync(resolve('src/renderer/index.html'), 'utf8')
+  const android = readMenuPanels(html).get('android') ?? ''
+  const phoneIds = [...html.matchAll(/\bid="((?:btn-phone|btn-pair|btn-studio-usb|studio-pair|studio-usb|studio-phone)-[a-z-]+)"/g)]
+  assert.ok(phoneIds.length >= 16)
+  for (const [, id] of phoneIds) assert.ok(android.includes(`id="${id}"`), `#${id} must be in the Android menu`)
+  // The one-time QR must not be on screen until the user asks for it...
+  assert.match(android, /<details class="subsection">\s*<summary>Pair a new phone<\/summary>[\s\S]*?id="studio-pair-qr"/)
+  // ...but a phone waiting for approval must be visible without opening it.
+  assert.ok(android.indexOf('id="studio-pair-pending"') < android.indexOf('<details'))
+})
+
+test('index.html has every element the renderer looks up, once', () => {
+  const html = readFileSync(resolve('src/renderer/index.html'), 'utf8')
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1])
+  assert.equal(new Set(ids).size, ids.length, 'duplicate element id')
+  for (const file of ['main.ts', 'studio-client.ts', 'side-menu.ts']) {
+    const source = readFileSync(resolve('src/renderer/src', file), 'utf8')
+    for (const [, id] of source.matchAll(/\$(?:<\w+>)?\('([\w-]+)'\)/g)) {
+      assert.ok(ids.includes(id), `${file} needs #${id}`)
+    }
+  }
+})
+
 test('XiaScreenReceiverBridge connects over loopback HTTP + WS without Origin header and forwards compressed envelopes', async () => {
   let sawOriginHeader: string | undefined
   let approvedId = ''

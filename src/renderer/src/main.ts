@@ -15,6 +15,7 @@ import {
 import type { Emotion } from '@shared/chat'
 import { restoreSettings, bindSettingsPersistence, saveSetting, getSetting } from './settings'
 import { StudioClient } from './studio-client'
+import { SideMenu } from './side-menu'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -82,12 +83,15 @@ const statFps = $('stat-fps')
 const statInfer = $('stat-infer')
 const statComp = $('stat-comp')
 const statRes = $('stat-res')
-const errorBox = $('error')
+const errorText = $('error')
+const errorBox = $('error-box')
 
 // Restore last-used values (DOM defaults already reflect the HTML, then
 // localStorage overrides them) before the compositor captures its initial
 // state, so restored effect/mirror/filter etc. are applied on boot.
 restoreSettings()
+
+const sideMenu = new SideMenu()
 
 const video = document.createElement('video')
 video.autoplay = true
@@ -153,7 +157,6 @@ async function toggleStreaming(): Promise<void> {
     document.body.classList.remove('streaming')
     await window.api.setWindowBounds(editorBounds.width, editorBounds.height, false)
   }
-  btnStreaming.textContent = streaming ? 'Exit streaming' : 'Streaming mode'
 }
 
 // ---------- stats ----------
@@ -324,6 +327,7 @@ const chatbot = new Chatbot(async (text, _comment, emotion) => {
 })
 
 function applyChatbotConfig(): void {
+  sideMenu.setStatus('chat', chkChatAuto.checked ? 'on' : 'off', chkChatAuto.checked ? 'Auto-reply on' : '')
   chatbot.configure({
     enabled: chkChatAuto.checked,
     persona: chatPersona.value.trim() || DEFAULT_PERSONA,
@@ -531,6 +535,7 @@ async function startStream(): Promise<void> {
     statRes.textContent = `${selCamera.selectedOptions[0]?.textContent ?? 'camera'} \u00b7 ${w}\u00d7${h}`
     btnStart.textContent = 'Stop camera'
     btnCameraToggle.textContent = 'Stop camera'
+    sideMenu.setStatus('camera', 'on', 'Camera on')
   } catch (err) {
     state.running = false
     setError(`Could not start camera:\n${err instanceof Error ? err.message : String(err)}`)
@@ -545,6 +550,7 @@ function stopStream(): void {
   placeholder.classList.remove('hidden')
   btnStart.textContent = 'Start camera'
   btnCameraToggle.textContent = 'Start camera'
+  sideMenu.setStatus('camera', 'off')
   statRes.textContent = '\u2014'
   studioClient?.onCameraStopped()
 }
@@ -695,8 +701,9 @@ function restoreBackground(): void {
 
 // ---------- error ----------
 function setError(msg: string | null): void {
-  errorBox.textContent = msg ?? ''
+  errorText.textContent = msg ?? ''
   errorBox.classList.toggle('hidden', !msg)
+  sideMenu.setAlert(Boolean(msg))
 }
 
 // ---------- wiring ----------
@@ -708,8 +715,10 @@ btnStart.addEventListener('click', onToggleCamera)
 btnCameraToggle.addEventListener('click', onToggleCamera)
 
 btnStreaming.addEventListener('click', () => void toggleStreaming())
+$('btn-error-dismiss').addEventListener('click', () => setError(null))
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'F12') {
+  // F12 toggles the clean view; Esc only ever leaves it.
+  if (e.key === 'F12' || (e.key === 'Escape' && streaming)) {
     e.preventDefault()
     void toggleStreaming()
   }
@@ -840,30 +849,7 @@ pushTikTokSettings()
 chatbot.on(onChatbotEvent)
 
 // ---------- boot ----------
-function initCollapsibleSections(): void {
-  const KEY = 'stream-template.sections'
-  let saved: Record<string, boolean> = {}
-  try {
-    saved = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-  } catch {
-    saved = {}
-  }
-  document.querySelectorAll<HTMLDetailsElement>('#controls details.section').forEach((details) => {
-    const name = details.querySelector('summary')?.textContent?.trim() ?? ''
-    if (name && name in saved) details.open = saved[name]
-    details.addEventListener('toggle', () => {
-      saved[name] = details.open
-      try {
-        localStorage.setItem(KEY, JSON.stringify(saved))
-      } catch {
-        /* storage unavailable */
-      }
-    })
-  })
-}
-
 bindSettingsPersistence()
-initCollapsibleSections()
 studioClient = new StudioClient({
   stage: programStage,
   programFrame,
@@ -877,7 +863,8 @@ studioClient = new StudioClient({
   getCameraEffect: () => compositorState.effect,
   getBackgroundImage: () => state.background,
   isAvatarReady: () => avatar !== null,
-  onError: setError
+  onError: setError,
+  onMenuStatus: (menu, status, label) => sideMenu.setStatus(menu, status, label)
 })
 void studioClient.init().then(() => {
   if (state.background) {

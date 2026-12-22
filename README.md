@@ -15,7 +15,27 @@ npm run build
 npm run start
 ```
 
-Press **F12** (or click **Streaming mode**) to hide the private sidebar/titlebar and capture the clean stage in OBS via Window Capture.
+Press **F12** (or click **Clean view**) to hide the private side menu/titlebar and capture the clean stage in OBS via Window Capture. Press **Esc** or **F12** to bring the menu back.
+
+## Side Menu
+
+The studio menu sits on the side of the window instead of the top, so the area above the previews stays clean while the window is shared. Each item opens one panel; choose the open item again, or **Hide**, to leave only the narrow menu.
+
+| Group | Menu | What it holds |
+| --- | --- | --- |
+| Sources | **Android** | Phone connection, approvals, pairing, paired phones, USB cable |
+| Sources | **Camera** | Device, resolution, filter, mirror, background effect and image |
+| Sources | **Avatar** | Motions and expressions |
+| Program | **Scene** | Output size, layers, layout |
+| Program | **Audio** | Microphone, AI voice and master mixer |
+| Assistant | **Chat AI** | Auto-reply, TikTok LIVE source, persona, model |
+| Assistant | **Voice** | Speech engine, voice, speed, test text |
+| Output | **Livestream** | Go Live, destination, stream key, bitrate |
+| Output | **Monitor** | FPS, program output, compositor, camera and avatar stats |
+
+The look follows [shadcn/ui](https://ui.shadcn.com) (neutral, dark) without React or Tailwind: `src/renderer/src/style.css` starts with shadcn's own token names (`--background`, `--primary`, `--border`, `--radius`, …), so a dark theme generated for shadcn can be pasted over that block.
+
+A dot on a menu item shows activity (for example a phone waiting for approval) without opening it. While live, **Stop** stays in the menu even when the panel is hidden. The pairing QR is shown only after opening **Android → Pair a new phone**.
 
 ## Integrated XiaScreen Studio Mode (Phone + Camera + Avatar + RTMPS)
 
@@ -46,7 +66,7 @@ If either native binary is missing, the app stays usable in standalone camera/ba
 
 ## Security & Privacy Guarantees
 
-- **Clean program output**: Pairing QR codes, 6-digit SAS verification codes, paired device lists, USB device pickers, and stream key inputs live strictly in the private sidebar and never appear in the composed program stream or OBS Window Capture (`F12`). The Phone Preview is a separate local view and is never part of the Camera + Avatar program or RTMPS broadcast.
+- **Clean program output**: Pairing QR codes, 6-digit SAS verification codes, paired device lists, USB device pickers, and stream key inputs live strictly in the private side menu panels and never appear in the composed program stream or OBS Window Capture (`F12`). The Phone Preview is a separate local view and is never part of the Camera + Avatar program or RTMPS broadcast.
 - **Offline privacy**: Disconnecting or stopping phone capture immediately clears the Phone Preview pane to a neutral placeholder instead of freezing a private screen frame. The Camera + Avatar program never includes phone pixels, so a phone disconnect cannot leave stale phone content on air.
 - **Stream key protection**:
   - RTMPS (`rtmps://`) with TLS certificate verification is enforced by default; unencrypted `rtmp://` is blocked for remote hosts and allowed only on explicit loopback (`127.0.0.1`) for local tests.
