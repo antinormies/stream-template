@@ -24,12 +24,25 @@ function write(settings: Record<string, string>): void {
   }
 }
 
+function shouldSkipPersistence(el: HTMLElement): boolean {
+  if (el.hasAttribute('data-no-persist')) return true
+  if (el instanceof HTMLInputElement && el.type === 'password') return true
+  if (el.closest('[data-no-persist-scope]') !== null) return true
+  return false
+}
+
 /** Applies every saved value to its element. Idempotent; call as elements appear. */
 export function restoreSettings(): void {
   const saved = read()
+  let cleaned = false
   for (const [id, value] of Object.entries(saved)) {
     const el = document.getElementById(id)
     if (!el) continue
+    if (shouldSkipPersistence(el)) {
+      delete saved[id]
+      cleaned = true
+      continue
+    }
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {
       el.checked = value === 'true'
     } else if (
@@ -39,6 +52,9 @@ export function restoreSettings(): void {
     ) {
       el.value = value
     }
+  }
+  if (cleaned) {
+    write(saved)
   }
 }
 
@@ -58,7 +74,7 @@ export function getSetting(id: string): string | null {
 export function bindSettingsPersistence(): void {
   const handler = (e: Event): void => {
     const el = e.target as HTMLElement | null
-    if (!el || !el.id) return
+    if (!el || !el.id || shouldSkipPersistence(el)) return
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {
       saveSetting(el.id, el.checked)
     } else if (

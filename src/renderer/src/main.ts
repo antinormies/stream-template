@@ -14,6 +14,7 @@ import {
 } from './chatbot'
 import type { Emotion } from '@shared/chat'
 import { restoreSettings, bindSettingsPersistence, saveSetting, getSetting } from './settings'
+import { StudioClient } from './studio-client'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -24,7 +25,9 @@ const $ = <T extends HTMLElement>(id: string): T => {
 const output = $<HTMLCanvasElement>('output')
 const bgLayer = $<HTMLCanvasElement>('bg-layer')
 const placeholder = $('placeholder')
-const stage = $<HTMLElement>('stage')
+const programStage = $<HTMLElement>('program-stage')
+const programFrame = $<HTMLElement>('program-frame')
+const studioProgram = $<HTMLCanvasElement>('studio-program')
 const view = $<HTMLElement>('view')
 const viewHandle = $<HTMLElement>('view-handle')
 const avatarLayer = $<HTMLElement>('avatar-layer')
@@ -62,6 +65,7 @@ const tikTokUsername = $<HTMLInputElement>('tiktok-username')
 const tikTokApiKey = $<HTMLInputElement>('tiktok-sign-key')
 const statTikTok = $<HTMLSpanElement>('stat-tiktok')
 const btnStart = $<HTMLButtonElement>('btn-start')
+const btnCameraToggle = $<HTMLButtonElement>('btn-camera-toggle')
 const btnStreaming = $<HTMLButtonElement>('btn-streaming')
 const btnPickBg = $<HTMLButtonElement>('btn-pick-bg')
 const selCamera = $<HTMLSelectElement>('sel-camera')
@@ -106,7 +110,7 @@ const state: {
   background: null
 }
 
-const compositor = new Compositor(output, bgLayer, stage, {
+const compositor = new Compositor(output, bgLayer, programFrame, {
   effect: selEffect.value as EffectKind,
   background: null,
   mirror: chkMirror.checked,
@@ -115,8 +119,20 @@ const compositor = new Compositor(output, bgLayer, stage, {
   filter: selFilter.value as FilterKind
 })
 
-const preview = new PreviewTransform(stage, view, viewHandle, 'preview-camera')
-const avatarPreview = new PreviewTransform(stage, avatarLayer, avatarHandle, 'preview-avatar')
+let studioClient: StudioClient | null = null
+
+const preview = new PreviewTransform(programFrame, view, viewHandle, 'preview-camera', (rect) => {
+  studioClient?.onLayerTransformChange('camera', rect)
+})
+const avatarPreview = new PreviewTransform(
+  programFrame,
+  avatarLayer,
+  avatarHandle,
+  'preview-avatar-v2',
+  (rect) => {
+    studioClient?.onLayerTransformChange('avatar', rect)
+  }
+)
 
 // ---------- streaming / OBS ----------
 let streaming = false
@@ -128,8 +144,9 @@ async function toggleStreaming(): Promise<void> {
     streaming = true
     document.body.classList.add('streaming')
     const [rw, rh] = selResolution.value.split('x').map(Number)
-    const W = video.videoWidth || rw
-    const H = video.videoHeight || rh
+    const prog = studioClient?.isNativeRunning ? studioClient.programDimensions : null
+    const W = prog?.width || video.videoWidth || rw
+    const H = prog?.height || video.videoHeight || rh
     await window.api.setWindowBounds(W, H, true)
   } else {
     streaming = false
@@ -160,9 +177,18 @@ async function initAvatar(): Promise<void> {
   statAvatar.textContent = 'loading\u2026'
   try {
     avatar = await createAvatar(avatarLayer, avatarCanvas)
+    const asset = avatar.getAssetSize()
+    if (asset.width > 0 && asset.height > 0) {
+      // Match the draggable outer frame exactly to the Live2D asset canvas aspect.
+      avatarPreview.setAspect(asset.width / asset.height)
+    }
     avatarPreview.restore()
     statAvatar.textContent = 'ready'
-    console.info('[stream] live2d avatar ready')
+    console.info(
+      '[stream] live2d avatar ready',
+      `${asset.width}x${asset.height}`,
+      `aspect=${(asset.width / asset.height).toFixed(4)}`
+    )
   } catch (err) {
     statAvatar.textContent = 'unavailable'
     setError(`Live2D failed to load:\n${err instanceof Error ? err.stack ?? err.message : String(err)}`)
@@ -177,6 +203,7 @@ let mouthRaf = 0
 let ttsEnded: (() => void) | null = null
 
 function stopTts(): void {
+  studioClient?.stopTtsStream()
   if (ttsSource) {
     try {
       ttsSource.stop()
@@ -197,6 +224,9 @@ async function playTts(audio: TtsAudio): Promise<void> {
   if (!audioCtx) audioCtx = new AudioContext()
   await audioCtx.resume()
 
+  // Feed the native C++ audio mixer independently while keeping AnalyserNode lip-sync live.
+  studioClient?.startTtsStream(audio.samples, audio.sampleRate)
+
   const buf = audioCtx.createBuffer(1, audio.samples.length, audio.sampleRate)
   buf.getChannelData(0).set(audio.samples)
 
@@ -204,8 +234,11 @@ async function playTts(audio: TtsAudio): Promise<void> {
   src.buffer = buf
   const analyser = audioCtx.createAnalyser()
   analyser.fftSize = 1024
+  const outGain = audioCtx.createGain()
+  outGain.gain.value = studioClient?.isNativeMonitorHandlingTts() ? 0 : 1
   src.connect(analyser)
-  analyser.connect(audioCtx.destination)
+  analyser.connect(outGain)
+  outGain.connect(audioCtx.destination)
   ttsSource = src
 
   const data = new Float32Array(analyser.fftSize)
@@ -497,6 +530,7 @@ async function startStream(): Promise<void> {
     preview.setAspect(video.videoWidth / video.videoHeight)
     statRes.textContent = `${selCamera.selectedOptions[0]?.textContent ?? 'camera'} \u00b7 ${w}\u00d7${h}`
     btnStart.textContent = 'Stop camera'
+    btnCameraToggle.textContent = 'Stop camera'
   } catch (err) {
     state.running = false
     setError(`Could not start camera:\n${err instanceof Error ? err.message : String(err)}`)
@@ -510,7 +544,9 @@ function stopStream(): void {
   video.srcObject = null
   placeholder.classList.remove('hidden')
   btnStart.textContent = 'Start camera'
+  btnCameraToggle.textContent = 'Start camera'
   statRes.textContent = '\u2014'
+  studioClient?.onCameraStopped()
 }
 
 const compositorState = {
@@ -611,10 +647,18 @@ async function frameLoop(): Promise<void> {
     state.busy = false
 
     if (now - lastFpsSample >= 500) {
-      statFps.textContent = frames.toFixed(0)
+      const elapsed = Math.max(1, now - lastFpsSample)
+      const cameraFps = (frames * 1000) / elapsed
+      statFps.textContent = cameraFps.toFixed(0)
+      studioClient?.onCameraFps(cameraFps)
       frames = 0
       lastFpsSample = now
     }
+
+    // Yield back to the event loop every camera frame so IPC, rendering, and the
+    // preview compositor cannot be starved when camera frames arrive continuously
+    // (including when inference/rendering is slower than the camera FPS).
+    await new Promise((r) => setTimeout(r, 0))
   }
 }
 
@@ -622,9 +666,11 @@ async function frameLoop(): Promise<void> {
 function applyBackground(url: string): void {
   const img = new Image()
   img.onload = () => {
+    state.background = img
     compositor.setState({ background: img })
     bgPreview.innerHTML = ''
     bgPreview.appendChild(img)
+    studioClient?.onBackgroundImageLoaded(img)
   }
   img.onerror = () => setError('Could not load saved background image.')
   img.src = url
@@ -654,10 +700,12 @@ function setError(msg: string | null): void {
 }
 
 // ---------- wiring ----------
-btnStart.addEventListener('click', () => {
+const onToggleCamera = (): void => {
   if (state.running) stopStream()
   else void startStream()
-})
+}
+btnStart.addEventListener('click', onToggleCamera)
+btnCameraToggle.addEventListener('click', onToggleCamera)
 
 btnStreaming.addEventListener('click', () => void toggleStreaming())
 window.addEventListener('keydown', (e) => {
@@ -701,6 +749,7 @@ selTtsEngine.addEventListener('change', () => {
 })
 selEffect.addEventListener('change', () => {
   compositor.setState({ effect: compositorState.effect })
+  studioClient?.onEffectChanged()
 })
 selFilter.addEventListener('change', () => {
   compositor.setState({ filter: compositorState.filter })
@@ -815,6 +864,27 @@ function initCollapsibleSections(): void {
 
 bindSettingsPersistence()
 initCollapsibleSections()
+studioClient = new StudioClient({
+  stage: programStage,
+  programFrame,
+  programCanvas: studioProgram,
+  cameraCanvas: output,
+  bgLayerCanvas: bgLayer,
+  avatarCanvas,
+  cameraTransform: preview,
+  avatarTransform: avatarPreview,
+  isCameraRunning: () => state.running,
+  getCameraEffect: () => compositorState.effect,
+  getBackgroundImage: () => state.background,
+  isAvatarReady: () => avatar !== null,
+  onError: setError
+})
+void studioClient.init().then(() => {
+  if (state.background) {
+    studioClient?.onBackgroundImageLoaded(state.background)
+  }
+})
+window.addEventListener('beforeunload', () => studioClient?.destroy())
 restoreBackground()
 // The persona box ships empty in HTML so a saved value wins; fall back to the
 // built-in persona on first run.

@@ -2,6 +2,13 @@ import { saveSetting, getSetting } from './settings'
 
 const MIN_W = 80
 
+export interface NormalizedRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 interface Rect {
   x: number
   y: number
@@ -21,14 +28,19 @@ export class PreviewTransform {
   private observer: ResizeObserver
   private dragging = false
   private resizing = false
+  private stageW = 0
+  private stageH = 0
 
   constructor(
     private stage: HTMLElement,
     private view: HTMLElement,
     private handle: HTMLElement,
     /** localStorage key; null disables persistence. */
-    private persistKey: string | null = null
+    private persistKey: string | null = null,
+    private onChange?: (rect: NormalizedRect) => void
   ) {
+    this.stageW = stage.clientWidth
+    this.stageH = stage.clientHeight
     this.observer = new ResizeObserver(() => this.onStageResize())
     this.observer.observe(stage)
 
@@ -41,15 +53,22 @@ export class PreviewTransform {
     window.addEventListener('pointercancel', () => this.endGesture())
   }
 
-  /** Call when the camera (re)starts with a new resolution. */
+  /** Sets the fixed width/height aspect ratio used for frame shape and resizing. */
   setAspect(aspect: number): void {
-    this.aspect = aspect
+    if (Number.isFinite(aspect) && aspect > 0.01) {
+      this.aspect = aspect
+    }
     if (this.userTouched) {
-      this.rect.h = this.rect.w / aspect
+      this.rect.h = this.rect.w / this.aspect
       this.apply()
     } else {
       this.restore()
     }
+  }
+
+  /** Current locked aspect ratio (width / height). */
+  getAspect(): number {
+    return this.aspect
   }
 
   /** Applies a saved position/size, or fits to stage when none is saved. */
@@ -70,10 +89,47 @@ export class PreviewTransform {
     this.save()
   }
 
+  /** Returns normalized [0..1] stage coordinates for native compositor sync. */
+  getNormalizedRect(): NormalizedRect {
+    const sw = this.stage.clientWidth
+    const sh = this.stage.clientHeight
+    if (sw <= 0 || sh <= 0) {
+      return { x: 0, y: 0, w: 1, h: 1 }
+    }
+    return {
+      x: this.rect.x / sw,
+      y: this.rect.y / sh,
+      w: this.rect.w / sw,
+      h: this.rect.h / sh
+    }
+  }
+
+  /** Applies normalized stage coordinates programmatically (e.g. layout presets). */
+  setNormalizedRect(norm: NormalizedRect, persist = true): void {
+    const sw = this.stage.clientWidth
+    const sh = this.stage.clientHeight
+    if (sw <= 0 || sh <= 0) return
+    this.stageW = sw
+    this.stageH = sh
+    this.rect = {
+      x: norm.x * sw,
+      y: norm.y * sh,
+      // Always keep the frame locked to the current asset/video aspect ratio.
+      w: Math.max(MIN_W, norm.w * sw),
+      h: 0
+    }
+    this.rect.h = Math.max(MIN_W / this.aspect, this.rect.w / this.aspect)
+    this.userTouched = true
+    this.apply()
+    if (persist) this.save()
+  }
+
   private fitToStage(): void {
     const sw = this.stage.clientWidth
     const sh = this.stage.clientHeight
     if (sw === 0 || sh === 0) return
+    this.stageW = sw
+    this.stageH = sh
     let w = sw
     let h = w / this.aspect
     if (h > sh) {
@@ -130,14 +186,23 @@ export class PreviewTransform {
     const sw = this.stage.clientWidth
     const sh = this.stage.clientHeight
     if (sw === 0 || sh === 0) return
+    const prevW = this.stageW > 0 ? this.stageW : sw
+    const prevH = this.stageH > 0 ? this.stageH : sh
+    this.stageW = sw
+    this.stageH = sh
+    if (Math.abs(prevW - sw) < 0.5 && Math.abs(prevH - sh) < 0.5) return
     if (!this.userTouched) {
-      this.reset()
+      this.fitToStage()
       return
     }
-    const sx = this.rect.w / sw
-    this.rect.w = Math.min(Math.max(sx * sw, MIN_W), sw * 4)
+    // Preserve normalized position and size across stage/window/streaming-mode resizes.
+    const nx = this.rect.x / prevW
+    const ny = this.rect.y / prevH
+    const nw = this.rect.w / prevW
+    this.rect.w = Math.min(Math.max(nw * sw, MIN_W), sw * 4)
     this.rect.h = this.rect.w / this.aspect
-    this.rect.x = this.rect.x * (sw / this.stage.clientWidth)
+    this.rect.x = nx * sw
+    this.rect.y = ny * sh
     this.apply()
   }
 
@@ -221,5 +286,6 @@ export class PreviewTransform {
     this.view.style.top = `${Math.round(this.rect.y)}px`
     this.view.style.width = `${Math.round(this.rect.w)}px`
     this.view.style.height = `${Math.round(this.rect.h)}px`
+    this.onChange?.(this.getNormalizedRect())
   }
 }

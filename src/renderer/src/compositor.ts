@@ -1,4 +1,5 @@
 import type { SegmentMask } from './segmentation'
+import { GpuPersonCompositor } from './gpu-person'
 
 export type EffectKind = 'replace' | 'blur' | 'none'
 
@@ -58,6 +59,8 @@ export class Compositor {
   private blurCtx: CanvasRenderingContext2D
   private maskImage: ImageData | null = null
   private bgObserver: ResizeObserver
+  private gpuPerson: GpuPersonCompositor | null = null
+  private gpuInitStarted = false
 
   constructor(
     private output: HTMLCanvasElement,
@@ -80,16 +83,68 @@ export class Compositor {
     this.blurCtx = must2d(this.blur)
 
     const fitBg = () => {
-      const sw = stage.clientWidth
-      const sh = stage.clientHeight
-      if (bgLayer.width !== sw || bgLayer.height !== sh) {
-        bgLayer.width = sw
-        bgLayer.height = sh
+      // Backing store follows devicePixelRatio (capped at 2x) so the preview is
+      // genuinely HD on HiDPI displays instead of upscaled CSS-pixel canvases.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const bw = Math.max(1, Math.round(stage.clientWidth * dpr))
+      const bh = Math.max(1, Math.round(stage.clientHeight * dpr))
+      if (bgLayer.width !== bw || bgLayer.height !== bh) {
+        bgLayer.width = bw
+        bgLayer.height = bh
       }
     }
     fitBg()
     this.bgObserver = new ResizeObserver(fitBg)
     this.bgObserver.observe(stage)
+    document.documentElement.dataset.cameraPreview = 'canvas2d'
+    void this.initGpuPerson()
+  }
+
+  private async initGpuPerson(): Promise<void> {
+    if (this.gpuInitStarted) return
+    this.gpuInitStarted = true
+    try {
+      const gpu = await GpuPersonCompositor.create()
+      if (gpu) {
+        this.gpuPerson = gpu
+        document.documentElement.dataset.cameraPreview = 'webgpu'
+        console.info('[preview] WebGPU camera compositor active')
+      } else {
+        console.info('[preview] WebGPU adapter unavailable — using Canvas2D camera compositor')
+      }
+    } catch (err) {
+      console.warn('[preview] WebGPU init failed — using Canvas2D camera compositor', err)
+    }
+  }
+
+  private tryRenderGpuPerson(
+    video: HTMLVideoElement,
+    mask: SegmentMask | null,
+    W: number,
+    H: number,
+    useMask: boolean
+  ): boolean {
+    if (!this.gpuPerson || this.state.filter !== 'none') return false
+    try {
+      if (
+        this.gpuPerson.render(
+          video,
+          mask,
+          this.state.mirror,
+          this.state.softness,
+          this.state.threshold,
+          useMask
+        )
+      ) {
+        this.outCtx.drawImage(this.gpuPerson.output, 0, 0, W, H)
+        return true
+      }
+    } catch (err) {
+      console.warn('[preview] WebGPU render failed — falling back to Canvas2D', err)
+      this.gpuPerson = null
+      document.documentElement.dataset.cameraPreview = 'canvas2d'
+    }
+    return false
   }
 
   setState(patch: Partial<CompositeState>): void {
@@ -111,9 +166,11 @@ export class Compositor {
 
     this.outCtx.clearRect(0, 0, W, H)
     if (this.state.effect === 'none') {
+      if (this.tryRenderGpuPerson(video, null, W, H, false)) return
       this.drawVideoMirrored(this.outCtx, video, W, H)
       return
     }
+    if (this.tryRenderGpuPerson(video, mask, W, H, true)) return
     this.buildPersonLayer(video, W, H, mask)
     this.outCtx.drawImage(this.person, 0, 0)
   }

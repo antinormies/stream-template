@@ -23,6 +23,8 @@ export interface AvatarHandle {
   setExpression(emotion: Emotion): void
   /** Resizes the renderer to the current container size. */
   resize(): void
+  /** Intrinsic Live2D model canvas width/height from the asset (moc3 canvasinfo). */
+  getAssetSize(): { width: number; height: number }
   destroy(): void
 }
 
@@ -113,6 +115,8 @@ class AvatarModel extends CubismUserModel {
   private ready = false
   private canvasW = 1
   private canvasH = 1
+  private assetW = 1
+  private assetH = 1
   private expression: Emotion = 'neutral'
 
   private _idParamAngleX: CubismIdHandle
@@ -135,6 +139,14 @@ class AvatarModel extends CubismUserModel {
     return this.ready
   }
 
+  get assetWidth(): number {
+    return this.assetW
+  }
+
+  get assetHeight(): number {
+    return this.assetH
+  }
+
   async load(dir: string, file: string): Promise<void> {
     this.homeDir = dir
     const settingBuf = await (await fetch(dir + file)).arrayBuffer()
@@ -148,6 +160,8 @@ class AvatarModel extends CubismUserModel {
     console.info('[avatar] moc3', mocUrl, mocResp.status, mocBuf.byteLength)
     this.loadModel(mocBuf)
     if (!this._model) throw new Error('failed to create model from moc3')
+    this.assetW = this._model.getCanvasWidth()
+    this.assetH = this._model.getCanvasHeight()
 
     this._motionManager = new CubismMotionManager()
 
@@ -348,7 +362,8 @@ export async function createAvatar(
     alpha: true,
     premultipliedAlpha: true,
     antialias: true,
-    preserveDrawingBuffer: true
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance'
   })
   if (!gl) throw new Error('webgl2 context unavailable')
 
@@ -356,8 +371,17 @@ export async function createAvatar(
     w: Math.max(container.clientWidth, 1),
     h: Math.max(container.clientHeight, 1)
   })
-  const applySize = () => {
+  const dpr = () => Math.min(window.devicePixelRatio || 1, 2)
+  const pixelSize = () => {
     const { w, h } = size()
+    const scale = dpr()
+    return {
+      w: Math.max(1, Math.round(w * scale)),
+      h: Math.max(1, Math.round(h * scale))
+    }
+  }
+  const applySize = () => {
+    const { w, h } = pixelSize()
     canvas.width = w
     canvas.height = h
     model.resize(w, h)
@@ -366,7 +390,8 @@ export async function createAvatar(
   const dir = opts.url.slice(0, opts.url.lastIndexOf('/') + 1)
   const file = opts.url.slice(opts.url.lastIndexOf('/') + 1)
 
-  const model = new AvatarModel(gl, size().w, size().h)
+  const initial = pixelSize()
+  const model = new AvatarModel(gl, initial.w, initial.h)
   await model.load(dir, file)
   model.startIdle()
 
@@ -391,6 +416,7 @@ export async function createAvatar(
       model.startMotionGroup(group, priority ?? PriorityIdle),
     setExpression: (emotion: Emotion) => model.setExpression(emotion),
     resize: () => applySize(),
+    getAssetSize: () => ({ width: model.assetWidth, height: model.assetHeight }),
     destroy() {
       observer.disconnect()
       cancelAnimationFrame(raf)
